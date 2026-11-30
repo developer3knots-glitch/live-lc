@@ -1,0 +1,11 @@
+# CORS backup for Apache only. Nginx/aaPanel ignores this — PHP includes/cors.php
+# is the source of truth. Unset first so we never emit duplicate ACAO ("*,*").
+<IfModule mod_headers.c>
+    Header always unset Access-Control-Allow-Origin
+    Header always unset Access-Control-Allow-Methods
+    Header always unset Access-Control-Allow-Headers
+    Header always set Access-Control-Allow-Origin "*"
+    Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS"
+    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, ngrok-skip-browser-warning"
+    Header always set Access-Control-Max-Age "86400"
+</IfModule>

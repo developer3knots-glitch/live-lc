@@ -1,0 +1,40 @@
+LC widget — New chat / Resume / History rules
+==============================================
+
+Product
+-------
+1. NEW CHAT (visitor closed → Start new chat / fresh composer)
+   - Transcript is blank for the new session.
+   - Never show prior "Visitor closed the live chat" (or other old close lines).
+   - If brand welcome / new-chat message is ON → show that preview only.
+   - If OFF → empty transcript + compose ready.
+   - History from the previous ticket must NOT load.
+   - First visitor message (hi) → force_new creates ONE waiting ticket + Connecting.
+   - Server closes prior same-day waiting/active for that visitor (no Unassigned dupes).
+   - WS frames from other conversation_ids must never paint or retarget cid.
+   - Connecting stays until agent Assigns — no auto-join on visitor hi
+     (widget-init / visitor-send must not call lc_assign_agent).
+
+2. RESUME (visitor resumes same ticket)
+   - Full prior history is shown (including close lines as needed).
+
+3. AGENT REOPEN
+   - Full prior history is shown for that conversation.
+   - If visitor is on Thanks and agent rejoins / messages → leave Thanks
+     immediately over WS (no polling). See chat/agent-reopen/.
+
+4. History for a new chat starts only from messages created after the new
+   session begins (first send / new conversation_id).
+
+Engineering
+-----------
+- Feature files live under widget/src/chat/new-chat/
+- Max ~200 lines per file
+- WebSocket-first for live frames; do not add inbox/message polling
+- forceNewChat + no conversationId = block legacy close/history frames
+- Zero tolerance: no new server-load loops for this feature
+- beginChatFromIdle must NOT clear forceNewChat then resume sessionStorage /
+  closed-or-unassigned tickets (that reloads prior history + Thanks blink)
+- showIdleIntro / forceOpenChatPopup must not steal a fresh composer
+- showEndedState must no-op while forceNewChat (no Thanks flash)
+- Helpers: 04-from-idle.js (beginFreshChatFromIdle / rejectClosedBootForFreshNewChat)
