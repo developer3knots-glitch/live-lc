@@ -167,11 +167,19 @@ function lc_mark_visitor_on_site(int $visitorId): void
     try {
         // A reload sets Left and comes back within a few seconds. Keep the same
         // visit clock. Coming back after 5 minutes is a new visit.
+        // Also reset when last_seen went cold for 5+ minutes without a leave
+        // beacon (hung tab / crash) — that used to leave "Time on site" at 20h.
         lc_db()->prepare('
             UPDATE visitors
             SET visit_started_at = IF(
-                    left_site_at IS NOT NULL
-                    AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 300 SECOND),
+                    (
+                        left_site_at IS NOT NULL
+                        AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 300 SECOND)
+                    )
+                    OR (
+                        last_seen IS NOT NULL
+                        AND last_seen < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 300 SECOND)
+                    ),
                     UTC_TIMESTAMP(),
                     visit_started_at
                 ),

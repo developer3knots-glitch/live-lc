@@ -111,6 +111,7 @@ try {
             v.last_seen,
             v.left_site_at,
             v.visit_started_at,
+            v.page_visible,
             v.created_at AS visitor_created_at,
             v.return_known,
             c.id AS conversation_id,
@@ -360,12 +361,16 @@ try {
         $convStatus = (string) ($row['conversation_status'] ?? '');
         $since = (int) ($row['seconds_since_seen'] ?? 999999);
         $leftSite = !empty($row['left_site_at']);
+        $pageVisible = (int) ($row['page_visible'] ?? 1) === 1;
         if ($convStatus === 'waiting') {
             $status = 'queued';
         } elseif ($convStatus === 'active') {
             $status = 'chatting';
-        } elseif (!$leftSite && $since <= $onlineSec) {
+        } elseif (!$leftSite && $since <= $onlineSec && $pageVisible) {
             $status = 'browsing';
+        } elseif (!$leftSite && $since <= $onlineSec && !$pageVisible) {
+            // Hidden-tab heartbeats keep last_seen warm — do not list as Browsing.
+            continue;
         } else {
             $status = 'left';
         }
@@ -427,6 +432,25 @@ try {
                 }
             }
             $timeSec = max(0, $endTs - $startedTs);
+            // Hung tabs can pulse for a day without ever sending Left. Cap the
+            // browsing clock and rewrite visit_started so Traffic is not stuck
+            // on "20h" forever.
+            if ($status === 'browsing' && $timeSec > 21600) {
+                $freshStart = isset($visitBursts[$visitorIdForBurst])
+                    ? (int) $visitBursts[$visitorIdForBurst]
+                    : max($startedTs, $endTs - max(60, $since));
+                if ($freshStart > $startedTs + 300) {
+                    $startedTs = $freshStart;
+                    $timeSec = max(0, $endTs - $startedTs);
+                    try {
+                        $db->prepare('UPDATE visitors SET visit_started_at = ? WHERE id = ?')
+                            ->execute([gmdate('Y-m-d H:i:s', $startedTs), $visitorIdForBurst]);
+                    } catch (Throwable $e) {
+                    }
+                } else {
+                    $timeSec = 21600;
+                }
+            }
         } else {
             $timeSec = $onSite ? $openPage : 0;
         }

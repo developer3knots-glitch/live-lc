@@ -110,6 +110,7 @@ try {
             v.last_seen,
             v.left_site_at,
             v.visit_started_at,
+            v.page_visible,
             v.created_at AS visitor_created_at,
             v.return_known,
             c.id AS conversation_id,
