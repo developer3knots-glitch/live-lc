@@ -102,6 +102,8 @@
         color: #111827;
     }
 
+/* Wide labeled drawer is phone-only. Desktop chats use the same thin icon rail as Traffic. */
+@media (max-width: 900px) {
     body.lc-page-chats {
         --lc-sidebar-w: min(280px, 86vw);
     }
