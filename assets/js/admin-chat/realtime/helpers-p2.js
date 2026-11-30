@@ -16,10 +16,11 @@
         window.__lcJourneyTimer = null;
         window.__lcPresenceTimer = null;
 
-        function syncReceiptsOnly() {
+        function syncReceiptsOnly(forceHttp) {
             if (!selectedId) return;
-            // WS message.receipts only while socket is live — no HTTP receipt poll.
-            if (isRealtimeWsLive()) return;
+            // Prefer WS receipts; still allow a forced HTTP hydrate after send
+            // so single ticks cannot stick when a message.receipts frame is missed.
+            if (isRealtimeWsLive() && !forceHttp) return;
             fetch(base + '/api/agent-receipts.php?conversation_id=' + encodeURIComponent(selectedId), {
                 credentials: 'same-origin',
                 cache: 'no-store'
@@ -33,7 +34,8 @@
                 })
                 .catch(function () {});
         }
-        window.__lcSyncReceiptsNow = syncReceiptsOnly;
+        // Explicit sync (post-send bursts) always hydrates from PHP as backup.
+        window.__lcSyncReceiptsNow = function () { syncReceiptsOnly(true); };
 
         // Receipts: pure WS. One-shot hydrate only when socket is down (no interval).
         if (window.__lcReceiptTimer) {

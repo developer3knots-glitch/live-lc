@@ -55,7 +55,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 41;
+const REALTIME_BUILD = 42;
 /** Optional PHP visitor-ack bridge (e.g. http://127.0.0.1/api/visitor-ack.php or full https URL). */
 const VISITOR_ACK_URL = String(process.env.LC_VISITOR_ACK_URL || '').trim();
 /** Browser never POSTs visitor-send. Node saves the row, then replies on the same socket. */
@@ -444,10 +444,22 @@ function forwardAgentPresenceTouch(claims) {
 function publishOptimisticAgentReceipts(claims, data) {
   const cid = parseInt((data && data.conversation_id) || (claims && claims.conversation_id) || 0, 10) || 0;
   if (cid < 1) return;
-  const mid = parseInt((data && (data.message_id || data.id)) || 0, 10) || 0;
+  const msgObj = (data && data.message && typeof data.message === 'object') ? data.message : null;
+  const mid = parseInt(
+    (data && (data.message_id || data.id))
+      || (msgObj && msgObj.id)
+      || 0,
+    10
+  ) || 0;
   const viewing = !!(data && (data.viewing === 1 || data.viewing === '1' || data.viewing === true));
   const status = viewing ? 'read' : 'delivered';
-  const agentId = parseInt((claims && claims.agent_id) || (data && data.agent_id) || 0, 10) || 0;
+  const agentId = parseInt(
+    (claims && claims.agent_id)
+      || (data && data.agent_id)
+      || (msgObj && msgObj.agent_id)
+      || 0,
+    10
+  ) || 0;
   const receipts = [];
   if (mid > 0) {
     receipts.push({
@@ -480,6 +492,32 @@ function publishOptimisticAgentReceipts(claims, data) {
   try {
     publishMany(channels, 'message.receipts', payload);
   } catch (ePub) { /* ignore */ }
+}
+
+/**
+ * Socket write reached the visitor → upgrade agent desk ticks to Delivered
+ * without waiting for widget paint ack (that path was leaving single ticks stuck).
+ */
+function emitDeliveredReceiptAfterVisitorWire(data) {
+  if (!data || typeof data !== 'object') return;
+  const msgObj = (data.message && typeof data.message === 'object') ? data.message : null;
+  const sender = String(
+    data.sender_type
+      || (msgObj && msgObj.sender_type)
+      || ''
+  ).toLowerCase();
+  if (sender && sender !== 'agent') return;
+  const mid = parseInt(data.message_id || (msgObj && msgObj.id) || 0, 10) || 0;
+  const cid = parseInt(data.conversation_id || 0, 10) || 0;
+  if (mid < 1 || cid < 1) return;
+  try {
+    publishOptimisticAgentReceipts(null, {
+      conversation_id: cid,
+      message_id: mid,
+      agent_id: parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0,
+      viewing: 0,
+    });
+  } catch (eEmit) { /* ignore */ }
 }
 
 /** Bridge visitor receipt ack → PHP (marks delivered/read + publishes message.receipts). */
@@ -1364,6 +1402,10 @@ const requestHandler = async function (req, res) {
           lastMessageNew = next;
         } else if (next.visitorDelivered >= (lastMessageNew.visitorDelivered || 0)) {
           lastMessageNew = next;
+        }
+        // Wire hit visitor socket → staff ticks go Delivered now (don't wait on paint ack).
+        if (visitorDelivered > 0) {
+          try { emitDeliveredReceiptAfterVisitorWire(slimData); } catch (eTick) { /* ignore */ }
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });

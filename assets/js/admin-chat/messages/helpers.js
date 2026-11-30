@@ -116,9 +116,11 @@
         var el = messagesEl.querySelector('.lc-msg.agent[data-id="' + rid + '"]');
         if (el) return el;
         var temps = messagesEl.querySelectorAll('.lc-msg.agent[data-id^="temp_"]');
-        if (!temps.length) return null;
+        // Burst sends leave many temp_* bubbles — never guess which one matches.
+        // Only promote when a single temp is in flight (classic send race).
+        if (temps.length !== 1) return null;
         if (rid > maxNumericAgentMsgIdInDom()) {
-            var t = temps[temps.length - 1];
+            var t = temps[0];
             t.setAttribute('data-id', String(rid));
             return t;
         }

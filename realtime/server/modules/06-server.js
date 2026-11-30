@@ -76,6 +76,10 @@ const requestHandler = async function (req, res) {
         } else if (next.visitorDelivered >= (lastMessageNew.visitorDelivered || 0)) {
           lastMessageNew = next;
         }
+        // Wire hit visitor socket → staff ticks go Delivered now (don't wait on paint ack).
+        if (visitorDelivered > 0) {
+          try { emitDeliveredReceiptAfterVisitorWire(slimData); } catch (eTick) { /* ignore */ }
+        }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
