@@ -118,9 +118,18 @@
     }
     #lc-widget-root.lcw-panel-open .lcw-head-btn,
     #lc-widget-root.lcw-panel-open .lcw-head-icon-btn {
-        width: 40px;
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        min-height: 40px !important;
+        max-width: 40px !important;
+        max-height: 40px !important;
+        flex: 0 0 40px !important;
+        border-radius: 999px !important;
+    }
+    #lc-widget-root.lcw-panel-open .lcw-head-actions {
         height: 40px;
-        flex-shrink: 0;
+        gap: 4px !important;
     }
     #lc-widget-root.lcw-panel-open #lc-panel-messages,
     #lc-widget-root.lcw-panel-open .lcw-prechat,

@@ -1,45 +1,68 @@
 /* 03-widget-premium.css part 3 */
 }
+/* Premium header controls — Intercom-style ghost circles, host-CSS proof */
 .lcw-head-btn {
-    box-sizing: border-box;
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    margin: 0;
-    padding: 0;
-    border: none;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.16);
-    color: #fff;
+    box-sizing: border-box !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    max-width: 34px !important;
+    max-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.92) !important;
     cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 0;
-    flex-shrink: 0;
-    appearance: none;
-    -webkit-appearance: none;
-    transition: background 0.15s, transform 0.15s, opacity 0.15s;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    line-height: 0 !important;
+    flex: 0 0 34px !important;
+    align-self: center !important;
+    vertical-align: middle;
+    float: none !important;
+    position: relative !important;
+    top: 0 !important;
+    left: auto !important;
+    right: auto !important;
+    transform: none !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    box-shadow: none !important;
+    outline: none;
+    transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
-.lcw-head-btn svg {
-    display: block;
-    width: 16px;
-    height: 16px;
+.lcw-head-btn svg,
+.lcw-head-btn .lcw-head-ico {
+    display: block !important;
+    width: 18px !important;
+    height: 18px !important;
+    margin: 0 !important;
+    padding: 0 !important;
     flex-shrink: 0;
     pointer-events: none;
+    position: static !important;
+    transform: none !important;
 }
-.lcw-head-btn:hover {
-    background: rgba(255, 255, 255, 0.28);
-    transform: scale(1.04);
+.lcw-head-btn:hover,
+.lcw-head-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.16) !important;
+    color: #fff !important;
+    transform: none !important;
+}
+.lcw-head-btn:active {
+    background: rgba(255, 255, 255, 0.22) !important;
 }
 .lcw-head-btn:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
-    transform: none;
 }
-.lcw-head-btn-close:hover {
-    background: rgba(255, 255, 255, 0.24);
+.lcw-head-btn-close:hover,
+.lcw-head-btn-close:focus-visible {
+    background: rgba(255, 255, 255, 0.2) !important;
 }
 #lc-panel-head {
     justify-content: space-between;

@@ -9,14 +9,17 @@
     border-radius: 6px;
 }
 .lcw-head-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.4rem;
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 2px !important;
+    height: 34px;
     flex-shrink: 0;
-    margin-left: auto;
-    padding-right: 1px;
+    margin: 0 0 0 auto !important;
+    padding: 0 !important;
     position: relative;
     z-index: 2;
+    align-self: center !important;
 }
 

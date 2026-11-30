@@ -6,24 +6,25 @@
     gap: 0.35rem;
 }
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-pro {
-    display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 0.35rem;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 0.35rem;
+    min-height: 42px;
 }
-/* Keep menu / agent / actions on one row — sr-only nodes must not steal grid cells. */
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-pro > .lcw-head-menu-wrap {
-    grid-column: 1;
-    grid-row: 1;
+    flex: 0 0 auto;
+    align-self: center;
 }
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-pro > .lcw-head-agent-pill {
-    grid-column: 2;
-    grid-row: 1;
+    flex: 1 1 auto;
     min-width: 0;
+    align-self: center;
 }
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-pro > .lcw-head-actions {
-    grid-column: 3;
-    grid-row: 1;
+    flex: 0 0 auto;
+    margin-left: auto !important;
+    align-self: center !important;
 }
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-pro > .lcw-sr-only,
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-pro > .lcw-ref-badge,
@@ -107,28 +108,14 @@
     border-radius: 50%;
 }
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-btn {
-    box-sizing: border-box;
-    background: rgba(255, 255, 255, 0.14);
-    color: rgba(255, 255, 255, 0.95);
-    border: none;
-    border-radius: 10px;
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    min-height: 34px;
-    padding: 0;
-    margin: 0;
-    line-height: 0;
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.94) !important;
+    border-radius: 999px !important;
 }
-#lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-btn svg {
-    display: block;
-    width: 16px;
-    height: 16px;
-}
-#lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-btn:hover {
-    background: rgba(255, 255, 255, 0.26);
-    color: #fff;
-    transform: none;
+#lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-btn:hover,
+#lc-panel.lcw-theme-light.lcw-chat-active .lcw-head-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.16) !important;
+    color: #fff !important;
 }
 #lc-panel.lcw-theme-light.lcw-chat-active .lcw-messages,
 #lc-panel.lcw-theme-light.lcw-chat-active #lc-panel-messages {
