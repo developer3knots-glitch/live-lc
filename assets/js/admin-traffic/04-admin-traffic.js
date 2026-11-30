@@ -58,12 +58,14 @@
     function load(options) {
         options = options || {};
         if (options.resetPage) resetPageOnNextLoad = true;
+        var quiet = !!options.quiet;
         if (loading) {
             pendingLoad = true;
+            pendingLoadQuiet = quiet && pendingLoadQuiet !== false;
             return;
         }
         loading = true;
-        if (refreshBtn) refreshBtn.classList.add('is-spinning');
+        if (refreshBtn && !quiet) refreshBtn.classList.add('is-spinning');
         fetch(buildUrl(), { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (data) {
@@ -80,24 +82,28 @@
             .catch(function () {
                 if (bodyEl && !bodyEl.querySelector('tr[data-status]')) {
                     bodyEl.innerHTML = '<tr><td colspan="9">Could not load traffic. Retrying…</td></tr>';
+                    bodyEl.dataset.paintKey = '';
                 }
             })
             .finally(function () {
                 loading = false;
                 if (refreshBtn) refreshBtn.classList.remove('is-spinning');
                 if (pendingLoad) {
+                    var againQuiet = !!pendingLoadQuiet;
                     pendingLoad = false;
-                    load();
+                    pendingLoadQuiet = false;
+                    load({ quiet: againQuiet });
                 }
             });
     }
 
     function loadSoon() {
+        // Coalesce noisy WS bursts (page hops / inbox mirrors) so the table doesn't blink.
         if (loadDebounce) clearTimeout(loadDebounce);
         loadDebounce = setTimeout(function () {
             loadDebounce = null;
-            load();
-        }, 80);
+            load({ quiet: true });
+        }, 450);
     }
 
     function stopSchedule() {
@@ -142,13 +148,8 @@
                 realtimeClient.on('disconnected', function () {
                     stopSchedule(); // no poll while down
                 });
+                // Traffic table only — inbox/conversation frames were forcing full reloads.
                 realtimeClient.on('traffic.changed', function () {
-                    loadSoon();
-                });
-                realtimeClient.on('inbox.changed', function () {
-                    loadSoon();
-                });
-                realtimeClient.on('conversation.updated', function () {
                     loadSoon();
                 });
                 realtimeClient.connect();

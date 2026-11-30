@@ -60,7 +60,7 @@
                 if ((parseInt(lastConversations[ci].id, 10) || 0) === id) {
                     var cRow = lastConversations[ci];
                     var cAid = parseInt(cRow.agent_id || 0, 10);
-                    if (cRow.status === 'active' && cAid > 0 && cAid !== myAgentId && (cRow.is_supervising || id === selectedId)) {
+                    if (cRow.status === 'active' && cAid > 0 && cAid !== myAgentId && cRow.is_supervising) {
                         isSupervisedChat = true;
                     }
                     break;

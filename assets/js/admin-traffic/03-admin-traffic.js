@@ -25,10 +25,32 @@
         if (nextBtn) nextBtn.disabled = currentPage >= pages;
     }
 
+    function trafficRowPaintKey(row) {
+        if (!row) return '';
+        return [
+            visitorKey(row),
+            row.status || '',
+            row.name || '',
+            row.ip || '',
+            row.email || '',
+            row.page_url || row.page_path || '',
+            row.activity_label || '',
+            row.agent_name || '',
+            row.ip_blocked ? '1' : '0',
+            row.country || row.country_code || '',
+            (parseInt(row.visitor_id, 10) || 0) === openMetaId ? '1' : '0'
+        ].join('\u001f');
+    }
+
+    function trafficPagePaintKey(slice) {
+        return String(currentPage) + '#' + String(pageSize) + '#' + (slice || []).map(trafficRowPaintKey).join('|');
+    }
+
     function paintPage() {
         if (!bodyEl) return;
         if (!allVisitors.length) {
             bodyEl.innerHTML = '';
+            bodyEl.dataset.paintKey = '';
             if (tableWrap) tableWrap.hidden = true;
             if (emptyEl) emptyEl.hidden = false;
             updatePager();
@@ -40,6 +62,11 @@
 
         var start = (currentPage - 1) * pageSize;
         var slice = allVisitors.slice(start, start + pageSize);
+        var paintKey = trafficPagePaintKey(slice);
+        // Same rows → skip full tbody wipe (stops WS reload blink).
+        if (bodyEl.dataset.paintKey === paintKey && bodyEl.querySelector('tr[data-status]')) {
+            return;
+        }
         bodyEl.innerHTML = slice.map(function (row) {
             var name = row.name || 'Visitor';
             var ip = row.ip || '';
@@ -53,6 +80,7 @@
                 '<tr data-status="' + esc(status) + '"' +
                     (vid ? ' data-visitor-id="' + vid + '"' : '') +
                     (ip ? ' data-ip="' + esc(ip) + '"' : '') +
+                    ' data-paint-key="' + esc(trafficRowPaintKey(row)) + '"' +
                     ' class="lc-traffic-row is-' + esc(status) + (blocked ? ' is-ip-blocked' : '') + (vid && vid === openMetaId ? ' is-meta-open' : '') + '">' +
                     '<td>' +
                         '<div class="lc-traffic-person">' +
@@ -74,6 +102,7 @@
                 '</tr>'
             );
         }).join('');
+        bodyEl.dataset.paintKey = paintKey;
     }
 
     function visitorKey(row) {

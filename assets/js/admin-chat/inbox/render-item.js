@@ -69,7 +69,7 @@
         if (status !== 'closed') {
             var rowAssignedId = parseInt(c.agent_id || 0, 10);
             var rowIsSupervised = status === 'active' && rowAssignedId > 0 && rowAssignedId !== myAgentId
-                && (!!c.is_supervising || (selectedId > 0 && (parseInt(c.id, 10) || 0) === selectedId));
+                && !!c.is_supervising;
             var closeTitle = rowIsSupervised ? 'Stop supervising' : 'Close chat';
             html += '<button type="button" class="lc-chat-item-close" data-close-id="' + esc(String(c.id)) + '"' +
                 ' title="' + esc(closeTitle) + '" aria-label="' + esc(closeTitle) + '"><i class="ti ti-x" aria-hidden="true"></i></button>';

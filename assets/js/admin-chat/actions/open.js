@@ -164,9 +164,21 @@
         document.querySelectorAll('.lc-chat-item').forEach(function (el) {
             el.classList.toggle('active', parseInt(el.dataset.id, 10) === id);
         });
-        // Re-paint list so New / N new badges drop for the open chat
-        if (lastConversations && lastConversations.length) {
-            paintConversationList(filterConversations(lastConversations));
+        // Soft sync only — never force a full section reshuffle on select (supervised blink).
+        if (lastConversations && lastConversations.length && listEl) {
+            var openRow = listEl.querySelector('.lc-chat-item[data-id="' + id + '"]');
+            var openConv = null;
+            for (var oi = 0; oi < lastConversations.length; oi++) {
+                if ((parseInt(lastConversations[oi].id, 10) || 0) === id) {
+                    openConv = lastConversations[oi];
+                    break;
+                }
+            }
+            if (openRow && openConv && typeof syncConversationItemEl === 'function') {
+                syncConversationItemEl(openRow, openConv);
+            } else {
+                paintConversationList(filterConversations(lastConversations));
+            }
         }
         // Leaving a blocked chat → History (gone from inbox)
         if (previousId && previousId !== id && previousBlocked) {

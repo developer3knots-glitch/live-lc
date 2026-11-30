@@ -32,6 +32,7 @@
     var realtimeClient = null;
     var loadDebounce = null;
     var pendingLoad = false;
+    var pendingLoadQuiet = false;
     var allVisitors = [];
     var currentPage = 1;
     var resetPageOnNextLoad = true;

@@ -2,6 +2,8 @@
  * admin-chat/19-inbox-paint.js — Inbox HTML paint
  */
     function conversationItemSignature(c) {
+        // Presence stays off this key — applyVisitorPresenceToInbox patches badges in place.
+        // Including it caused replaceWith blink on every Active/Tab/Minimized hop.
         return [
             c.id,
             c.status || '',
@@ -17,8 +19,7 @@
             isReturningVisitor(c) ? '1' : '0',
             isTransferredToMe(c) ? '1' : '0',
             c.ip_blocked ? '1' : '0',
-            (c.visitor_presence && c.visitor_presence.status) || '',
-            (c.visitor_presence && (c.visitor_presence.left_site === true || c.visitor_presence.left_site === 1 || c.visitor_presence.left_site === '1')) ? '1' : '0',
+            c.is_supervising ? '1' : '0',
             // Normalized so ISO vs MySQL strings don't thrash the list
             activityStamp(c.last_message_at)
         ].join('\u001f');
@@ -40,8 +41,9 @@
             var assignedId = parseInt(c.agent_id || 0, 10);
             var cid = parseInt(c.id, 10) || 0;
             var isMine = c.status === 'active' && assignedId === myAgentId;
+            // Only true Supervise flag — selecting a row must not reshuffle sections (blink).
             var isSupervised = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId
-                && (!!c.is_supervising || (selectedId > 0 && cid === selectedId));
+                && !!c.is_supervising;
             if (c.status === 'waiting' || (c.status === 'active' && assignedId === 0)) {
                 unassigned.push(c.id);
             } else if (c.status === 'closed') {
@@ -55,7 +57,7 @@
             }
         });
         if (currentTab === 'waiting') {
-            return 'w:' + unassigned.concat(supervised).join(',');
+            return 'w:' + unassigned.join(',');
         }
         if (currentTab === 'active') {
             return 'a:' + mine.join(',');
@@ -71,10 +73,9 @@
         var closed = [];
         conversations.forEach(function (c) {
             var assignedId = parseInt(c.agent_id || 0, 10);
-            var cid = parseInt(c.id, 10) || 0;
             var isMine = c.status === 'active' && assignedId === myAgentId;
             var isSupervised = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId
-                && (!!c.is_supervising || (selectedId > 0 && cid === selectedId));
+                && !!c.is_supervising;
             if (c.status === 'waiting' || (c.status === 'active' && assignedId === 0)) {
                 unassigned.push(c);
             } else if (c.status === 'closed') {
