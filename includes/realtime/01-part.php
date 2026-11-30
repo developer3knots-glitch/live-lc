@@ -121,6 +121,12 @@ function lc_realtime_publish_urls(): array
             $out[] = $u;
         }
     }
+    // Same-box Node. A public https callback while PHP is still inside
+    // visitor-send never reaches this process (nginx holds the worker).
+    $loopback = 'http://127.0.0.1:6001/publish';
+    if (!in_array($loopback, $out, true)) {
+        array_unshift($out, $loopback);
+    }
     // Last-resort: same host via nginx (works even when PHP cannot hit 127.0.0.1:6001)
     $ws = lc_realtime_ws_url();
     if ($ws !== '') {

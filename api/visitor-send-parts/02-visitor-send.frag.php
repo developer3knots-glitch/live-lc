@@ -2,6 +2,10 @@
     if (function_exists('lc_realtime_defer')) {
         lc_realtime_defer(static function () use ($conversationId, $publishStatus, $publishReopened, $publishIncoming, $msgPayload, $messageId): void {
             try {
+                try {
+                    lc_clear_typing($conversationId, 'visitor');
+                } catch (Throwable $eClear) {
+                }
                 $db = lc_db();
                 $alertIncoming = $publishIncoming;
                 $status = (string) ($db->query("SELECT status FROM conversations WHERE id = {$conversationId}")->fetchColumn() ?: $publishStatus);

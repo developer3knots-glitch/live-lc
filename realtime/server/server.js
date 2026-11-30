@@ -55,7 +55,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 40;
+const REALTIME_BUILD = 41;
 /** Optional PHP visitor-ack bridge (e.g. http://127.0.0.1/api/visitor-ack.php or full https URL). */
 const VISITOR_ACK_URL = String(process.env.LC_VISITOR_ACK_URL || '').trim();
 /** Browser never POSTs visitor-send. Node saves the row, then replies on the same socket. */
@@ -634,10 +634,22 @@ function forwardVisitorMessageNow(ws, claims, data) {
         resolve();
         return;
       }
+      const savedId = parseInt(parsed.message_id, 10) || 0;
+      // PHP's curl back into /publish never arrives while this HTTP call is still
+      // open (nginx holds the worker). Fan out here, on the socket that already
+      // delivered typing, before we tell the widget the id.
+      try {
+        publishSavedVisitorMessage(claims, data, {
+          conversation_id: cid,
+          message_id: savedId,
+          message: message,
+          status: String(parsed.status || ''),
+        });
+      } catch (ePub) { /* widget still gets the id */ }
       replyVisitorSend(ws, {
         temp_id: tempId,
         success: true,
-        message_id: parseInt(parsed.message_id, 10) || 0,
+        message_id: savedId,
         status: String(parsed.status || ''),
         reopened: !!parsed.reopened,
       });
@@ -655,6 +667,55 @@ function forwardVisitorMessageNow(ws, claims, data) {
   });
   req.write(body);
   req.end();
+  });
+}
+
+/** Staff rooms only. conv:/visitor: would arm a visitor ack and force-reconnect. */
+function publishSavedVisitorMessage(claims, data, saved) {
+  const cid = parseInt(saved && saved.conversation_id, 10) || 0;
+  const mid = parseInt(saved && saved.message_id, 10) || 0;
+  if (cid < 1 || mid < 1) return;
+  const brandId = parseInt((claims && claims.brand_id) || (data && data.brand_id) || 0, 10) || 0;
+  const agentId = parseInt((claims && claims.agent_id) || (data && data.agent_id) || 0, 10) || 0;
+  const channels = ['staff:conv:' + cid];
+  if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
+  if (agentId > 0) channels.push('agent:' + agentId);
+  const payload = {
+    conversation_id: cid,
+    message_id: mid,
+    visitor_uid: String((claims && claims.visitor_uid) || ''),
+    message: {
+      id: mid,
+      sender_type: 'visitor',
+      message: String((saved && saved.message) || ''),
+      created_at: new Date().toISOString(),
+      delivery_status: 'sent',
+      is_read: false,
+      is_delivered: false,
+    },
+  };
+  if (String((saved && saved.status) || '') === 'active') payload.alert = 'message';
+  try { rememberMessageNew(channels, payload); } catch (eMem) { /* ignore */ }
+  const result = publishMany(channels, 'message.new', payload);
+  const delivered = (result && typeof result === 'object') ? (result.delivered | 0) : (parseInt(result, 10) || 0);
+  lastMessageNew = {
+    at: Date.now(),
+    conversation_id: cid,
+    message_id: mid,
+    delivered: delivered,
+    visitorDelivered: 0,
+    channels: channels.slice(0, 8),
+    visitorTargets: [],
+    bytes: Buffer.byteLength(JSON.stringify(payload)),
+  };
+  publishMany(channels, 'typing', {
+    conversation_id: cid,
+    role: 'visitor',
+    typing: false,
+    cleared: 1,
+    preview: '',
+    draft: '',
+    name: '',
   });
 }
 

@@ -100,9 +100,10 @@ try {
     } catch (Throwable $eTouch) {
     }
 
-    // Publish bubble to agents FIRST — never block behind clear_typing's WS confirm.
-    // Live test: clear_typing-before-publish made visitor-send 600–800ms and agent
-    // paint ~900ms. Message must leave PHP before typing:false fanout.
+    // Do not curl Node before this response returns. Node is still waiting on
+    // this HTTP call, and a publish back through nginx never lands — the row
+    // saves, the widget gets an id, and the open agent thread stays empty.
+    // Node fans the bubble out itself as soon as it reads message_id.
     $plain = function_exists('lc_plain_text') ? lc_plain_text($message) : $message;
     $msgPayload = [
         'message_id' => $messageId,
@@ -116,24 +117,6 @@ try {
             'is_delivered' => false,
         ],
     ];
-    if (function_exists('lc_realtime_publish_conversation_event')) {
-        try {
-            // Fast staff paint: nowait + staff_only so burst sends are not serialized
-            // behind a 1.2s confirmed curl / visitorDelivered retry. Widget already
-            // painted the visitor bubble optimistically.
-            lc_realtime_publish_conversation_event($conversationId, 'message.new', $msgPayload, [
-                'peers_only' => true,
-                'nowait' => true,
-                'staff_only' => true,
-            ]);
-        } catch (Throwable $ePub) {
-        }
-    }
-    // Anything after the insert must not turn a saved row into visitor Retry.
-    try {
-        lc_clear_typing($conversationId, 'visitor');
-    } catch (Throwable $eClear) {
-    }
 
     $publishStatus = $status !== '' ? $status : 'waiting';
     $publishReopened = $reopened;
