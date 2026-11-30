@@ -33,6 +33,7 @@ function forwardVisitorMessageNow(ws, claims, data) {
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Message too long.' });
     return Promise.resolve();
   }
+  noteVisitorCid(uid, cid, ws);
   const ip = String((ws && ws._lcIp) || (data && data.public_ipv4) || '');
   const bodyObj = {
     conversation_id: cid,
@@ -64,6 +65,7 @@ function forwardVisitorMessageNow(ws, claims, data) {
       'User-Agent': String((ws && ws._lcUa) || 'LiveChat-Realtime').slice(0, 400),
       ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
     },
+    agent: phpAgentFor(u),
     timeout: 8000,
   }, function (res) {
     let raw = '';
@@ -178,9 +180,13 @@ function refreshVisitorSocket(ws) {
   flushVisitorPending(uid);
   // Join/agent frames the widget never acked. A ping is enough to land Assign
   // without a page reload, without replaying the whole recent backlog.
+  // Only stragglers: resending every unacked frame on each call made bursts O(n²).
   const prefix = uid + '#';
+  const now = Date.now();
   visitorMsgAcks.forEach(function (entry, key) {
     if (String(key).indexOf(prefix) !== 0 || !entry || !entry.raw) return;
+    if (now - (entry.lastSentAt || entry.at || 0) < VISITOR_UNACKED_RESEND_MS) return;
+    entry.lastSentAt = now;
     try { ws.send(entry.raw); } catch (eAck) { /* ignore */ }
   });
   replayVisitorJoinFrames(ws, uid);
@@ -294,12 +300,11 @@ function countLiveVisitorSockets(uid, exceptWs) {
   uid = String(uid || '');
   if (!uid) return 0;
   let n = 0;
-  allSockets.forEach(function (client) {
+  const tabs = visitorSocketsByUid.get(uid);
+  if (!tabs) return 0;
+  tabs.forEach(function (client) {
     if (!client || client === exceptWs) return;
     if (client.readyState !== 0 && client.readyState !== 1) return;
-    const claims = client._lcClaims || {};
-    if (String(claims.role || '') !== 'visitor') return;
-    if (String(claims.visitor_uid || '') !== uid) return;
     n += 1;
   });
   return n;
@@ -341,6 +346,7 @@ function persistVisitorLeftHttp(claims, presence) {
         'User-Agent': 'LiveChat-Realtime-SocketGone',
         ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
       },
+      agent: phpAgentFor(u),
       timeout: 5000,
     }, function (res) {
       res.on('data', function () {});
@@ -373,9 +379,10 @@ function scheduleVisitorSocketGoneLeft(ws) {
   cancelVisitorSocketGoneLeft(uid);
   const soft = (lastStatus === 'away' || lastStatus === 'minimized' || lastStatus === 'tab' || lastStatus === 'window');
   const wait = soft ? VISITOR_SOCKET_GONE_LEFT_SOFT_MS : VISITOR_SOCKET_GONE_LEFT_MS;
+  const tokenCid = parseInt(claims.conversation_id, 10) || 0;
   const snapClaims = {
     visitor_uid: uid,
-    conversation_id: parseInt(claims.conversation_id, 10) || 0,
+    conversation_id: visitorLatestCid.get(uid) || visitorSocketCid(ws),
     brand_id: parseInt(claims.brand_id, 10) || 0,
     agent_id: parseInt(claims.agent_id, 10) || 0,
   };
@@ -385,8 +392,11 @@ function scheduleVisitorSocketGoneLeft(ws) {
     if (countLiveVisitorSockets(uid, null) > 0) return;
     if (visitorSockets.get(uid)) return;
 
-    const cid = parseInt(snapClaims.conversation_id, 10) || 0;
+    // A reopen during the grace window moves the visitor to a newer chat.
+    const cid = visitorLatestCid.get(uid) || parseInt(snapClaims.conversation_id, 10) || 0;
     if (cid < 1) return;
+    snapClaims.conversation_id = cid;
+    rtStats.socketGoneLeft += 1;
 
     const presence = {
       status: 'left',
@@ -398,6 +408,8 @@ function scheduleVisitorSocketGoneLeft(ws) {
     };
     if (lastStatus) presence.from_status = lastStatus;
     const channels = ['conv:' + cid, 'staff:conv:' + cid];
+    // Agents may still sit on the chat the token was minted for.
+    if (tokenCid > 0 && tokenCid !== cid) channels.push('staff:conv:' + tokenCid);
     if (snapClaims.brand_id > 0) channels.push('brand:' + snapClaims.brand_id + ':inbox');
     if (snapClaims.agent_id > 0) channels.push('agent:' + snapClaims.agent_id);
     try {

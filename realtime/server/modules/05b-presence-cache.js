@@ -52,8 +52,7 @@ function liveVisitorPresenceForCid(cid) {
   let best = null;
   visitorSockets.forEach(function (sock) {
     if (!sock || sock.readyState !== 1) return;
-    const claims = sock._lcClaims || {};
-    if ((parseInt(claims.conversation_id, 10) || 0) !== cid) return;
+    if (visitorSocketCid(sock) !== cid) return;
     const payload = sock._lcLastPresencePayload;
     if (payload && payload.visitor_presence) best = payload;
   });

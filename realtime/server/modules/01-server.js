@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 
 (function loadDotEnv() {
+  // Tests run an isolated server — never inherit live PHP bridge URLs.
+  if (process.env.LC_SKIP_DOTENV === '1') return;
   const envPath = path.join(__dirname, '.env');
   if (!fs.existsSync(envPath)) return;
   fs.readFileSync(envPath, 'utf8').split(/\r?\n/).forEach(function (line) {
@@ -24,6 +26,7 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
+const { monitorEventLoopDelay } = require('perf_hooks');
 const { WebSocketServer } = require('ws');
 
 const PORT = parseInt(process.env.PORT || '6001', 10);
@@ -45,6 +48,33 @@ const channelSubs = new Map();
 const allSockets = new Set();
 /** @type {Map<string, import('ws').WebSocket>} visitor_uid → newest live socket */
 const visitorSockets = new Map();
+/** @type {Map<string, Set<import('ws').WebSocket>>} visitor_uid → every authed socket (all tabs) */
+const visitorSocketsByUid = new Map();
+
+function indexVisitorSocket(ws) {
+  unindexVisitorSocket(ws);
+  const claims = ws._lcClaims || {};
+  const uid = String(claims.visitor_uid || '');
+  if (String(claims.role || '') !== 'visitor' || !uid) return;
+  let set = visitorSocketsByUid.get(uid);
+  if (!set) {
+    set = new Set();
+    visitorSocketsByUid.set(uid, set);
+  }
+  set.add(ws);
+  ws._lcIndexedUid = uid;
+}
+
+function unindexVisitorSocket(ws) {
+  const uid = ws && ws._lcIndexedUid;
+  if (!uid) return;
+  const set = visitorSocketsByUid.get(uid);
+  if (set) {
+    set.delete(ws);
+    if (!set.size) visitorSocketsByUid.delete(uid);
+  }
+  ws._lcIndexedUid = '';
+}
 /** @type {Map<string, string[]>} visitor_uid → pending raw event frames */
 const visitorPending = new Map();
 const VISITOR_PENDING_MAX = 40;
@@ -54,7 +84,78 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 43;
+const REALTIME_BUILD = 44;
+
+function envInt(name, fallback) {
+  const n = parseInt(process.env[name] || '', 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** RFC 6455 ping cadence. Browsers answer in the network stack, even in throttled tabs. */
+const HEARTBEAT_MS = envInt('LC_HEARTBEAT_MS', 15000);
+/** Missed pongs before a socket is declared dead and terminated. */
+const HEARTBEAT_MAX_MISSED = envInt('LC_HEARTBEAT_MAX_MISSED', 2);
+/** Visitor socket counts as live if it answered (pong or frame) within this window. */
+const VISITOR_FRESH_MS = envInt('LC_VISITOR_FRESH_MS', 60000);
+/** Unacked message.new is re-sent on ping/refresh only after this long without an ack. */
+const VISITOR_UNACKED_RESEND_MS = envInt('LC_VISITOR_UNACKED_RESEND_MS', 3000);
+
+/** Keep-alive pools for Node → PHP bridge calls (no TLS handshake per message). */
+const phpHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16, timeout: 15000 });
+const phpHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16, timeout: 15000 });
+function phpAgentFor(u) {
+  return u && u.protocol === 'https:' ? phpHttpsAgent : phpHttpAgent;
+}
+
+/** Boot id — changes on every restart so clients can tell a fresh server state. */
+const RT_EPOCH = Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+const rtStats = {
+  bootAt: Date.now(),
+  zombieTerminated: 0,
+  lastZombieAt: 0,
+  socketGoneLeft: 0,
+  ackSamples: [],
+  slowMax: {},
+};
+
+/** Max ms per hot path in the current minute (exposed on /health). */
+function noteSlow(name, ms) {
+  if (!(ms > (rtStats.slowMax[name] || 0))) return;
+  rtStats.slowMax[name] = ms;
+}
+const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+
+function recordAckLatency(ms) {
+  if (!(ms >= 0)) return;
+  rtStats.ackSamples.push(ms);
+  if (rtStats.ackSamples.length > 200) rtStats.ackSamples.shift();
+}
+
+function percentile(list, p) {
+  if (!list.length) return null;
+  const sorted = list.slice().sort(function (a, b) { return a - b; });
+  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+  return sorted[idx];
+}
+
+/** visitor_uid → newest conversation id seen on any frame (token claims go stale on reopen). */
+const visitorLatestCid = new Map();
+function noteVisitorCid(uid, cid, ws) {
+  uid = String(uid || '');
+  cid = parseInt(cid, 10) || 0;
+  if (!uid || cid < 1) return;
+  visitorLatestCid.set(uid, cid);
+  if (ws) ws._lcLatestCid = cid;
+}
+function visitorSocketCid(ws) {
+  if (!ws) return 0;
+  const uid = String((ws._lcClaims && ws._lcClaims.visitor_uid) || '');
+  return (uid && visitorLatestCid.get(uid))
+    || parseInt(ws._lcLatestCid, 10)
+    || parseInt((ws._lcClaims && ws._lcClaims.conversation_id) || 0, 10)
+    || 0;
+}
 /** Optional PHP visitor-ack bridge (e.g. http://127.0.0.1/api/visitor-ack.php or full https URL). */
 const VISITOR_ACK_URL = String(process.env.LC_VISITOR_ACK_URL || '').trim();
 /** Browser never POSTs visitor-send. Node saves the row, then replies on the same socket. */
@@ -73,10 +174,10 @@ const agentTouchAt = new Map();
 const AGENT_TOUCH_MIN_MS = 15000;
 /** @type {Map<string, NodeJS.Timeout>} visitor_uid → deferred Left after last socket gone */
 const visitorSocketGoneLeftTimers = new Map();
-/** Short delay when last presence was active (force-kill mid-chat). */
-const VISITOR_SOCKET_GONE_LEFT_MS = 2500;
+/** Short delay when last presence was active (reload / same-site hop reconnects inside it). */
+const VISITOR_SOCKET_GONE_LEFT_MS = envInt('LC_SOCKET_GONE_LEFT_MS', 2500);
 /** Longer delay when last presence was away/minimized (mobile background WS drop). */
-const VISITOR_SOCKET_GONE_LEFT_SOFT_MS = 45000;
+const VISITOR_SOCKET_GONE_LEFT_SOFT_MS = envInt('LC_SOCKET_GONE_LEFT_SOFT_MS', 10000);
 
 /** Keep compact avatar meta; drop only huge base64 data-URI blobs. */
 function slimAvatarField(value) {
@@ -203,6 +304,7 @@ function subscribe(ws, channel) {
 function touchVisitorSocket(ws) {
   if (!ws) return;
   ws._lcLastClientAt = Date.now();
+  ws._lcMissedPongs = 0;
 }
 
 function detachVisitorSocket(ws) {

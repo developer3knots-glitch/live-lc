@@ -11,6 +11,7 @@ const requestHandler = async function (req, res) {
     }
     try {
       const body = await readJson(req);
+      const tPub = Date.now();
       const event = String(body.event || '');
       const channels = Array.isArray(body.channels)
         ? body.channels.map(function (c) { return String(c || ''); }).filter(Boolean)
@@ -27,6 +28,13 @@ const requestHandler = async function (req, res) {
       // Remember BEFORE fanout so an immediate refresh/replay includes this frame
       if (event === 'message.new') {
         rememberMessageNew(channels, slimData);
+      }
+      if (event === 'message.new' || event === 'conversation.updated') {
+        const pubCid = parseInt(slimData && slimData.conversation_id, 10) || 0;
+        if (pubCid > 0) {
+          visitorUidsFromChannels(channels).forEach(function (uid) { noteVisitorCid(uid, pubCid, null); });
+          if (slimData.visitor_uid) noteVisitorCid(slimData.visitor_uid, pubCid, null);
+        }
       }
       const result = publishMany(channels, event, slimData);
       // Backward compatible if an old publishMany returned a bare number
@@ -52,7 +60,6 @@ const requestHandler = async function (req, res) {
               fresh: isVisitorSocketFresh(sock),
               buffered: typeof sock.bufferedAmount === 'number' ? sock.bufferedAmount : -1,
             });
-            try { refreshVisitorSocket(sock); } catch (eR) { /* ignore */ }
           });
         });
         const next = {
@@ -81,6 +88,7 @@ const requestHandler = async function (req, res) {
           try { emitDeliveredReceiptAfterVisitorWire(slimData); } catch (eTick) { /* ignore */ }
         }
       }
+      noteSlow('publish', Date.now() - tPub);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         ok: true,

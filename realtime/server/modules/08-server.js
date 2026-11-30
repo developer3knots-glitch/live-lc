@@ -118,7 +118,8 @@
         const claimCid = parseInt(claims.conversation_id, 10) || 0;
         const data = (msg.data && typeof msg.data === 'object') ? msg.data : {};
         let cid = parseInt(data.conversation_id, 10) || 0;
-        if (cid < 1) cid = claimCid;
+        if (cid > 0) noteVisitorCid(claims.visitor_uid, cid, ws);
+        if (cid < 1) cid = visitorSocketCid(ws) || claimCid;
         if (cid < 1) return;
         const convCh = 'conv:' + cid;
         const staffCh = 'staff:conv:' + cid;
@@ -158,10 +159,13 @@
     });
 
     ws.on('close', function () {
+      const t0 = Date.now();
       // Snapshot before unsubscribe clears claims from tip maps.
       try { scheduleVisitorSocketGoneLeft(ws); } catch (eLeft) { /* ignore */ }
       allSockets.delete(ws);
+      unindexVisitorSocket(ws);
       unsubscribeAll(ws);
+      noteSlow('socketClose', Date.now() - t0);
     });
   });
 
@@ -172,18 +176,64 @@
 // background tab stops sending its own pings.
 // Also replay recent message.new to visitors — same path that makes
 // `pm2 restart` suddenly show missed bubbles (auth/subscribe replay).
+// Both periodic loops touch every socket. Doing all of them in one tick blocked
+// the event loop for hundreds of ms at 2k sockets, so each tick handles one slice.
+const SWEEP_SLICES = 10;
+let appPingTick = 0;
+const APP_PING_JSON = JSON.stringify({ type: 'ping' });
 setInterval(function () {
+  const t0 = Date.now();
+  const slice = appPingTick++ % SWEEP_SLICES;
   allSockets.forEach(function (ws) {
+    if ((ws._lcSlot || 0) !== slice) return;
     if (!ws._lcAuthed || ws.readyState !== 1) return;
-    try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) { /* ignore */ }
+    try { ws.send(APP_PING_JSON); } catch (e) { /* ignore */ }
     if (String((ws._lcClaims && ws._lcClaims.role) || '') === 'visitor') {
       try { refreshVisitorSocket(ws); } catch (eRef) { /* ignore */ }
     }
   });
-  visitorPending.forEach(function (_list, uid) {
-    flushVisitorPending(uid);
+  if (slice === 0) {
+    visitorPending.forEach(function (_list, uid) {
+      flushVisitorPending(uid);
+    });
+  }
+  noteSlow('appPingLoop', Date.now() - t0);
+}, Math.round(8000 / SWEEP_SLICES));
+
+// RFC 6455 heartbeat: a peer that cannot answer pings (killed tab, lost network,
+// sleeping laptop) is terminated so close → socket-gone Left actually runs.
+let heartbeatTick = 0;
+setInterval(function () {
+  const t0 = Date.now();
+  const slice = heartbeatTick++ % SWEEP_SLICES;
+  allSockets.forEach(function (ws) {
+    if ((ws._lcSlot || 0) !== slice) return;
+    if (ws.readyState !== 1) return;
+    if ((ws._lcMissedPongs || 0) >= HEARTBEAT_MAX_MISSED) {
+      rtStats.zombieTerminated += 1;
+      rtStats.lastZombieAt = Date.now();
+      try { ws.terminate(); } catch (eT) { /* ignore */ }
+      return;
+    }
+    ws._lcMissedPongs = (ws._lcMissedPongs || 0) + 1;
+    try { ws.ping(); } catch (eP) {
+      try { ws.terminate(); } catch (eT2) { /* ignore */ }
+    }
   });
-}, 8000);
+  // Drop conversation hints for visitors with no socket and no pending Left.
+  if (slice === 0 && visitorLatestCid.size > 0) {
+    visitorLatestCid.forEach(function (_cid, uid) {
+      if (!visitorSocketsByUid.has(uid) && !visitorSocketGoneLeftTimers.has(uid)) visitorLatestCid.delete(uid);
+    });
+  }
+  noteSlow('heartbeatSweep', Date.now() - t0);
+}, Math.max(10, Math.round(HEARTBEAT_MS / SWEEP_SLICES)));
+
+// /health lag and slow-path maxima cover the last minute, not the whole uptime.
+setInterval(function () {
+  loopDelay.reset();
+  rtStats.slowMax = {};
+}, 60000);
 
 const httpServer = http.createServer(requestHandler);
 wireWebSocket(httpServer);

@@ -27,6 +27,7 @@ function forwardAgentPresenceTouch(claims) {
         'Content-Length': Buffer.byteLength(body),
         ...(AGENT_TOUCH_HOST ? { Host: AGENT_TOUCH_HOST } : {}),
       },
+      agent: phpAgentFor(u),
       timeout: 2500,
     }, function (res) {
       res.resume();
@@ -131,6 +132,7 @@ function forwardVisitorReceiptAck(claims, data) {
   const uid = String((claims && claims.visitor_uid) || (data && data.visitor_uid) || '');
   const cid = parseInt((data && data.conversation_id) || (claims && claims.conversation_id) || 0, 10) || 0;
   if (!uid || cid < 1) return;
+  noteVisitorCid(uid, data && data.conversation_id, null);
   const viewing = (data && (data.viewing === 1 || data.viewing === '1' || data.viewing === true)) ? '1' : '0';
   const body = JSON.stringify({
     conversation_id: cid,
@@ -152,6 +154,7 @@ function forwardVisitorReceiptAck(claims, data) {
         'Content-Length': Buffer.byteLength(body),
         ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
       },
+      agent: phpAgentFor(u),
       timeout: 2500,
     }, function (res) {
       res.resume();

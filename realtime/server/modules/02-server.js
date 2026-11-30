@@ -11,9 +11,10 @@ function queueVisitorPending(uid, rawPayload) {
 function isVisitorSocketFresh(client) {
   if (!client || client.readyState !== 1) return false;
   const last = client._lcLastClientAt || 0;
-  // No traffic yet (just authed) — allow. Stale half-open ghosts — skip.
+  // No traffic yet (just authed) — allow. Protocol pongs refresh `last`, so only
+  // sockets the heartbeat is about to terminate fall outside the window.
   if (!last) return true;
-  return (Date.now() - last) <= 60000;
+  return (Date.now() - last) <= VISITOR_FRESH_MS;
 }
 
 /** Collect live sockets that should get visitor traffic for this uid. */
@@ -35,13 +36,9 @@ function socketsForVisitorUid(uid, opts) {
   // 2) Fresh channel subscribers (live tab may not be map tip yet)
   const vSet = channelSubs.get('visitor:' + uid);
   if (vSet) vSet.forEach(add);
-  // 3) Fresh sockets claiming this uid on any conv: room
-  allSockets.forEach(function (client) {
-    const claims = client._lcClaims || {};
-    if (String(claims.role || '') !== 'visitor') return;
-    if (String(claims.visitor_uid || '') !== uid) return;
-    add(client);
-  });
+  // 3) Every other authed tab for this uid
+  const tabs = visitorSocketsByUid.get(uid);
+  if (tabs) tabs.forEach(add);
   return out;
 }
 
@@ -53,36 +50,14 @@ function clearVisitorMsgAck(uid, messageId) {
   const key = ackKey(uid, messageId);
   const entry = visitorMsgAcks.get(key);
   if (!entry) return;
+  if (entry.at) recordAckLatency(Date.now() - entry.at);
   if (entry.timer) {
     try { clearTimeout(entry.timer); } catch (eT) { /* ignore */ }
   }
   visitorMsgAcks.delete(key);
 }
 
-/** Kill half-open visitor pipes so the browser opens a fresh WS (same effect as pm2 restart, scoped). */
-function forceVisitorReconnect(uid) {
-  uid = String(uid || '');
-  if (!uid) return;
-  const victims = [];
-  const tip = visitorSockets.get(uid);
-  if (tip) victims.push(tip);
-  allSockets.forEach(function (client) {
-    const claims = client._lcClaims || {};
-    if (String(claims.role || '') !== 'visitor') return;
-    if (String(claims.visitor_uid || '') !== uid) return;
-    if (victims.indexOf(client) === -1) victims.push(client);
-  });
-  victims.forEach(function (client) {
-    try { detachVisitorSocket(client); } catch (eD) { /* ignore */ }
-    try { allSockets.delete(client); } catch (eA) { /* ignore */ }
-    try { client.terminate(); } catch (eT) { /* ignore */ }
-  });
-  if (visitorSockets.get(uid) && victims.indexOf(visitorSockets.get(uid)) !== -1) {
-    visitorSockets.delete(uid);
-  }
-}
-
-/** If browser never ACKs message.new, retransmit then force reconnect (half-open recovery). */
+/** If browser never ACKs message.new, retransmit a few times (dead pipes are left to the heartbeat). */
 function armVisitorMsgAck(uid, messageId, raw) {
   uid = String(uid || '');
   messageId = String(messageId || '');
@@ -93,19 +68,17 @@ function armVisitorMsgAck(uid, messageId, raw) {
     existing.raw = raw;
     return;
   }
-  const entry = { uid: uid, raw: raw, tries: 0, timer: null };
+  const entry = { uid: uid, raw: raw, tries: 0, timer: null, at: Date.now() };
   function tick() {
     if (!visitorMsgAcks.has(key)) return;
     entry.tries += 1;
+    entry.lastSentAt = Date.now();
     flushVisitorPending(uid);
     socketsForVisitorUid(uid, { allowStale: true }).forEach(function (client) {
       try { client.send(entry.raw); } catch (eS) { /* ignore */ }
     });
-    // After 2 misses: pipe is half-open (client→server ok, server→client dead).
-    // Terminate so browser reconnects — same recovery as pm2 restart, one visitor only.
-    if (entry.tries === 2) {
-      forceVisitorReconnect(uid);
-    }
+    // Dead pipes are terminated by the protocol heartbeat. A late paint ack
+    // (throttled tab) is not proof of a dead socket, so never kill it here.
     if (entry.tries >= 4) {
       visitorMsgAcks.delete(key);
       return;
@@ -153,34 +126,36 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
     data: data,
   });
   const closePayload = isVisitorLifecyclePayload(event, data);
-  // Keep message.new / close frames queued even after send() — TCP can accept
-  // bytes on a half-open socket while the browser never gets the frame.
-  if (event === 'message.new' || closePayload) {
-    queueVisitorPending(uid, raw);
-    [20, 80, 200, 600, 1500].forEach(function (ms) {
-      setTimeout(function () { flushVisitorPending(uid); }, ms);
-    });
-    const mid = (data && data.message && data.message.id) || (data && data.message_id) || 0;
-    if (event === 'message.new' && mid) armVisitorMsgAck(uid, mid, raw);
-    // Hold until the widget acks or the visitor reconnects. A 5s drop was why
-    // Assign's join only appeared after a full page reload.
-    setTimeout(function () {
-      const list = visitorPending.get(uid) || [];
-      const remain = list.filter(function (item) { return item !== raw; });
-      if (remain.length) visitorPending.set(uid, remain);
-      else visitorPending.delete(uid);
-    }, 120000);
-  }
   let n = 0;
+  let reached = false;
   // Close must reach even "stale" live sockets (no recent presence pulse).
   socketsForVisitorUid(uid, { allowStale: closePayload }).forEach(function (client) {
     // Skip sockets that already received this frame via channel fanout
-    if (skipClients && skipClients.has(client)) return;
+    if (skipClients && skipClients.has(client)) {
+      reached = true;
+      return;
+    }
     try {
       client.send(raw);
       n += 1;
+      reached = true;
       if (skipClients) skipClients.add(client);
     } catch (e) { /* ignore */ }
   });
+  if (event === 'message.new' || closePayload) {
+    // Ack timer retransmits if the widget never confirms; the heartbeat kills dead pipes.
+    const mid = (data && data.message && data.message.id) || (data && data.message_id) || 0;
+    if (event === 'message.new' && mid) armVisitorMsgAck(uid, mid, raw);
+    // No live socket got it: hold until the visitor reconnects (flushed on auth/pong).
+    if (!reached) {
+      queueVisitorPending(uid, raw);
+      setTimeout(function () {
+        const list = visitorPending.get(uid) || [];
+        const remain = list.filter(function (item) { return item !== raw; });
+        if (remain.length) visitorPending.set(uid, remain);
+        else visitorPending.delete(uid);
+      }, 120000);
+    }
+  }
   return n;
 }

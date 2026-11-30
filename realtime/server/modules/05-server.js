@@ -153,18 +153,6 @@ function publishMany(channels, event, data) {
         if (uid && uids.indexOf(uid) === -1) uids.push(uid);
       });
     });
-    // Fallback: every currently mapped visitor socket when publishing conv traffic
-    if (event === 'message.new') {
-      (channels || []).forEach(function (ch) {
-        if (!/^conv:\d+$/.test(String(ch || ''))) return;
-        visitorSockets.forEach(function (sock, uid) {
-          if (!sock || sock.readyState !== 1) return;
-          if (sock._lcChannels && sock._lcChannels.has(String(ch)) && uids.indexOf(uid) === -1) {
-            uids.push(uid);
-          }
-        });
-      });
-    }
     uids.forEach(function (uid) {
       // Pass seenClients so uid path does not re-send the same socket this hop.
       const extra = deliverToVisitorUid(uid, event, data, seenClients);

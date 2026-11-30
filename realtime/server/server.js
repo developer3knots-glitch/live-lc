@@ -6,6 +6,8 @@ const fs = require('fs');
 const path = require('path');
 
 (function loadDotEnv() {
+  // Tests run an isolated server — never inherit live PHP bridge URLs.
+  if (process.env.LC_SKIP_DOTENV === '1') return;
   const envPath = path.join(__dirname, '.env');
   if (!fs.existsSync(envPath)) return;
   fs.readFileSync(envPath, 'utf8').split(/\r?\n/).forEach(function (line) {
@@ -25,6 +27,7 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
+const { monitorEventLoopDelay } = require('perf_hooks');
 const { WebSocketServer } = require('ws');
 
 const PORT = parseInt(process.env.PORT || '6001', 10);
@@ -46,6 +49,33 @@ const channelSubs = new Map();
 const allSockets = new Set();
 /** @type {Map<string, import('ws').WebSocket>} visitor_uid → newest live socket */
 const visitorSockets = new Map();
+/** @type {Map<string, Set<import('ws').WebSocket>>} visitor_uid → every authed socket (all tabs) */
+const visitorSocketsByUid = new Map();
+
+function indexVisitorSocket(ws) {
+  unindexVisitorSocket(ws);
+  const claims = ws._lcClaims || {};
+  const uid = String(claims.visitor_uid || '');
+  if (String(claims.role || '') !== 'visitor' || !uid) return;
+  let set = visitorSocketsByUid.get(uid);
+  if (!set) {
+    set = new Set();
+    visitorSocketsByUid.set(uid, set);
+  }
+  set.add(ws);
+  ws._lcIndexedUid = uid;
+}
+
+function unindexVisitorSocket(ws) {
+  const uid = ws && ws._lcIndexedUid;
+  if (!uid) return;
+  const set = visitorSocketsByUid.get(uid);
+  if (set) {
+    set.delete(ws);
+    if (!set.size) visitorSocketsByUid.delete(uid);
+  }
+  ws._lcIndexedUid = '';
+}
 /** @type {Map<string, string[]>} visitor_uid → pending raw event frames */
 const visitorPending = new Map();
 const VISITOR_PENDING_MAX = 40;
@@ -55,7 +85,78 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 43;
+const REALTIME_BUILD = 44;
+
+function envInt(name, fallback) {
+  const n = parseInt(process.env[name] || '', 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** RFC 6455 ping cadence. Browsers answer in the network stack, even in throttled tabs. */
+const HEARTBEAT_MS = envInt('LC_HEARTBEAT_MS', 15000);
+/** Missed pongs before a socket is declared dead and terminated. */
+const HEARTBEAT_MAX_MISSED = envInt('LC_HEARTBEAT_MAX_MISSED', 2);
+/** Visitor socket counts as live if it answered (pong or frame) within this window. */
+const VISITOR_FRESH_MS = envInt('LC_VISITOR_FRESH_MS', 60000);
+/** Unacked message.new is re-sent on ping/refresh only after this long without an ack. */
+const VISITOR_UNACKED_RESEND_MS = envInt('LC_VISITOR_UNACKED_RESEND_MS', 3000);
+
+/** Keep-alive pools for Node → PHP bridge calls (no TLS handshake per message). */
+const phpHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16, timeout: 15000 });
+const phpHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16, timeout: 15000 });
+function phpAgentFor(u) {
+  return u && u.protocol === 'https:' ? phpHttpsAgent : phpHttpAgent;
+}
+
+/** Boot id — changes on every restart so clients can tell a fresh server state. */
+const RT_EPOCH = Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+const rtStats = {
+  bootAt: Date.now(),
+  zombieTerminated: 0,
+  lastZombieAt: 0,
+  socketGoneLeft: 0,
+  ackSamples: [],
+  slowMax: {},
+};
+
+/** Max ms per hot path in the current minute (exposed on /health). */
+function noteSlow(name, ms) {
+  if (!(ms > (rtStats.slowMax[name] || 0))) return;
+  rtStats.slowMax[name] = ms;
+}
+const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+
+function recordAckLatency(ms) {
+  if (!(ms >= 0)) return;
+  rtStats.ackSamples.push(ms);
+  if (rtStats.ackSamples.length > 200) rtStats.ackSamples.shift();
+}
+
+function percentile(list, p) {
+  if (!list.length) return null;
+  const sorted = list.slice().sort(function (a, b) { return a - b; });
+  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+  return sorted[idx];
+}
+
+/** visitor_uid → newest conversation id seen on any frame (token claims go stale on reopen). */
+const visitorLatestCid = new Map();
+function noteVisitorCid(uid, cid, ws) {
+  uid = String(uid || '');
+  cid = parseInt(cid, 10) || 0;
+  if (!uid || cid < 1) return;
+  visitorLatestCid.set(uid, cid);
+  if (ws) ws._lcLatestCid = cid;
+}
+function visitorSocketCid(ws) {
+  if (!ws) return 0;
+  const uid = String((ws._lcClaims && ws._lcClaims.visitor_uid) || '');
+  return (uid && visitorLatestCid.get(uid))
+    || parseInt(ws._lcLatestCid, 10)
+    || parseInt((ws._lcClaims && ws._lcClaims.conversation_id) || 0, 10)
+    || 0;
+}
 /** Optional PHP visitor-ack bridge (e.g. http://127.0.0.1/api/visitor-ack.php or full https URL). */
 const VISITOR_ACK_URL = String(process.env.LC_VISITOR_ACK_URL || '').trim();
 /** Browser never POSTs visitor-send. Node saves the row, then replies on the same socket. */
@@ -74,10 +175,10 @@ const agentTouchAt = new Map();
 const AGENT_TOUCH_MIN_MS = 15000;
 /** @type {Map<string, NodeJS.Timeout>} visitor_uid → deferred Left after last socket gone */
 const visitorSocketGoneLeftTimers = new Map();
-/** Short delay when last presence was active (force-kill mid-chat). */
-const VISITOR_SOCKET_GONE_LEFT_MS = 2500;
+/** Short delay when last presence was active (reload / same-site hop reconnects inside it). */
+const VISITOR_SOCKET_GONE_LEFT_MS = envInt('LC_SOCKET_GONE_LEFT_MS', 2500);
 /** Longer delay when last presence was away/minimized (mobile background WS drop). */
-const VISITOR_SOCKET_GONE_LEFT_SOFT_MS = 45000;
+const VISITOR_SOCKET_GONE_LEFT_SOFT_MS = envInt('LC_SOCKET_GONE_LEFT_SOFT_MS', 10000);
 
 /** Keep compact avatar meta; drop only huge base64 data-URI blobs. */
 function slimAvatarField(value) {
@@ -204,6 +305,7 @@ function subscribe(ws, channel) {
 function touchVisitorSocket(ws) {
   if (!ws) return;
   ws._lcLastClientAt = Date.now();
+  ws._lcMissedPongs = 0;
 }
 
 function detachVisitorSocket(ws) {
@@ -263,9 +365,10 @@ function queueVisitorPending(uid, rawPayload) {
 function isVisitorSocketFresh(client) {
   if (!client || client.readyState !== 1) return false;
   const last = client._lcLastClientAt || 0;
-  // No traffic yet (just authed) — allow. Stale half-open ghosts — skip.
+  // No traffic yet (just authed) — allow. Protocol pongs refresh `last`, so only
+  // sockets the heartbeat is about to terminate fall outside the window.
   if (!last) return true;
-  return (Date.now() - last) <= 60000;
+  return (Date.now() - last) <= VISITOR_FRESH_MS;
 }
 
 /** Collect live sockets that should get visitor traffic for this uid. */
@@ -287,13 +390,9 @@ function socketsForVisitorUid(uid, opts) {
   // 2) Fresh channel subscribers (live tab may not be map tip yet)
   const vSet = channelSubs.get('visitor:' + uid);
   if (vSet) vSet.forEach(add);
-  // 3) Fresh sockets claiming this uid on any conv: room
-  allSockets.forEach(function (client) {
-    const claims = client._lcClaims || {};
-    if (String(claims.role || '') !== 'visitor') return;
-    if (String(claims.visitor_uid || '') !== uid) return;
-    add(client);
-  });
+  // 3) Every other authed tab for this uid
+  const tabs = visitorSocketsByUid.get(uid);
+  if (tabs) tabs.forEach(add);
   return out;
 }
 
@@ -305,36 +404,14 @@ function clearVisitorMsgAck(uid, messageId) {
   const key = ackKey(uid, messageId);
   const entry = visitorMsgAcks.get(key);
   if (!entry) return;
+  if (entry.at) recordAckLatency(Date.now() - entry.at);
   if (entry.timer) {
     try { clearTimeout(entry.timer); } catch (eT) { /* ignore */ }
   }
   visitorMsgAcks.delete(key);
 }
 
-/** Kill half-open visitor pipes so the browser opens a fresh WS (same effect as pm2 restart, scoped). */
-function forceVisitorReconnect(uid) {
-  uid = String(uid || '');
-  if (!uid) return;
-  const victims = [];
-  const tip = visitorSockets.get(uid);
-  if (tip) victims.push(tip);
-  allSockets.forEach(function (client) {
-    const claims = client._lcClaims || {};
-    if (String(claims.role || '') !== 'visitor') return;
-    if (String(claims.visitor_uid || '') !== uid) return;
-    if (victims.indexOf(client) === -1) victims.push(client);
-  });
-  victims.forEach(function (client) {
-    try { detachVisitorSocket(client); } catch (eD) { /* ignore */ }
-    try { allSockets.delete(client); } catch (eA) { /* ignore */ }
-    try { client.terminate(); } catch (eT) { /* ignore */ }
-  });
-  if (visitorSockets.get(uid) && victims.indexOf(visitorSockets.get(uid)) !== -1) {
-    visitorSockets.delete(uid);
-  }
-}
-
-/** If browser never ACKs message.new, retransmit then force reconnect (half-open recovery). */
+/** If browser never ACKs message.new, retransmit a few times (dead pipes are left to the heartbeat). */
 function armVisitorMsgAck(uid, messageId, raw) {
   uid = String(uid || '');
   messageId = String(messageId || '');
@@ -345,19 +422,17 @@ function armVisitorMsgAck(uid, messageId, raw) {
     existing.raw = raw;
     return;
   }
-  const entry = { uid: uid, raw: raw, tries: 0, timer: null };
+  const entry = { uid: uid, raw: raw, tries: 0, timer: null, at: Date.now() };
   function tick() {
     if (!visitorMsgAcks.has(key)) return;
     entry.tries += 1;
+    entry.lastSentAt = Date.now();
     flushVisitorPending(uid);
     socketsForVisitorUid(uid, { allowStale: true }).forEach(function (client) {
       try { client.send(entry.raw); } catch (eS) { /* ignore */ }
     });
-    // After 2 misses: pipe is half-open (client→server ok, server→client dead).
-    // Terminate so browser reconnects — same recovery as pm2 restart, one visitor only.
-    if (entry.tries === 2) {
-      forceVisitorReconnect(uid);
-    }
+    // Dead pipes are terminated by the protocol heartbeat. A late paint ack
+    // (throttled tab) is not proof of a dead socket, so never kill it here.
     if (entry.tries >= 4) {
       visitorMsgAcks.delete(key);
       return;
@@ -405,35 +480,37 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
     data: data,
   });
   const closePayload = isVisitorLifecyclePayload(event, data);
-  // Keep message.new / close frames queued even after send() — TCP can accept
-  // bytes on a half-open socket while the browser never gets the frame.
-  if (event === 'message.new' || closePayload) {
-    queueVisitorPending(uid, raw);
-    [20, 80, 200, 600, 1500].forEach(function (ms) {
-      setTimeout(function () { flushVisitorPending(uid); }, ms);
-    });
-    const mid = (data && data.message && data.message.id) || (data && data.message_id) || 0;
-    if (event === 'message.new' && mid) armVisitorMsgAck(uid, mid, raw);
-    // Hold until the widget acks or the visitor reconnects. A 5s drop was why
-    // Assign's join only appeared after a full page reload.
-    setTimeout(function () {
-      const list = visitorPending.get(uid) || [];
-      const remain = list.filter(function (item) { return item !== raw; });
-      if (remain.length) visitorPending.set(uid, remain);
-      else visitorPending.delete(uid);
-    }, 120000);
-  }
   let n = 0;
+  let reached = false;
   // Close must reach even "stale" live sockets (no recent presence pulse).
   socketsForVisitorUid(uid, { allowStale: closePayload }).forEach(function (client) {
     // Skip sockets that already received this frame via channel fanout
-    if (skipClients && skipClients.has(client)) return;
+    if (skipClients && skipClients.has(client)) {
+      reached = true;
+      return;
+    }
     try {
       client.send(raw);
       n += 1;
+      reached = true;
       if (skipClients) skipClients.add(client);
     } catch (e) { /* ignore */ }
   });
+  if (event === 'message.new' || closePayload) {
+    // Ack timer retransmits if the widget never confirms; the heartbeat kills dead pipes.
+    const mid = (data && data.message && data.message.id) || (data && data.message_id) || 0;
+    if (event === 'message.new' && mid) armVisitorMsgAck(uid, mid, raw);
+    // No live socket got it: hold until the visitor reconnects (flushed on auth/pong).
+    if (!reached) {
+      queueVisitorPending(uid, raw);
+      setTimeout(function () {
+        const list = visitorPending.get(uid) || [];
+        const remain = list.filter(function (item) { return item !== raw; });
+        if (remain.length) visitorPending.set(uid, remain);
+        else visitorPending.delete(uid);
+      }, 120000);
+    }
+  }
   return n;
 }
 
@@ -466,6 +543,7 @@ function forwardAgentPresenceTouch(claims) {
         'Content-Length': Buffer.byteLength(body),
         ...(AGENT_TOUCH_HOST ? { Host: AGENT_TOUCH_HOST } : {}),
       },
+      agent: phpAgentFor(u),
       timeout: 2500,
     }, function (res) {
       res.resume();
@@ -570,6 +648,7 @@ function forwardVisitorReceiptAck(claims, data) {
   const uid = String((claims && claims.visitor_uid) || (data && data.visitor_uid) || '');
   const cid = parseInt((data && data.conversation_id) || (claims && claims.conversation_id) || 0, 10) || 0;
   if (!uid || cid < 1) return;
+  noteVisitorCid(uid, data && data.conversation_id, null);
   const viewing = (data && (data.viewing === 1 || data.viewing === '1' || data.viewing === true)) ? '1' : '0';
   const body = JSON.stringify({
     conversation_id: cid,
@@ -591,6 +670,7 @@ function forwardVisitorReceiptAck(claims, data) {
         'Content-Length': Buffer.byteLength(body),
         ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
       },
+      agent: phpAgentFor(u),
       timeout: 2500,
     }, function (res) {
       res.resume();
@@ -664,6 +744,7 @@ function forwardVisitorMessageNow(ws, claims, data) {
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Message too long.' });
     return Promise.resolve();
   }
+  noteVisitorCid(uid, cid, ws);
   const ip = String((ws && ws._lcIp) || (data && data.public_ipv4) || '');
   const bodyObj = {
     conversation_id: cid,
@@ -695,6 +776,7 @@ function forwardVisitorMessageNow(ws, claims, data) {
       'User-Agent': String((ws && ws._lcUa) || 'LiveChat-Realtime').slice(0, 400),
       ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
     },
+    agent: phpAgentFor(u),
     timeout: 8000,
   }, function (res) {
     let raw = '';
@@ -809,9 +891,13 @@ function refreshVisitorSocket(ws) {
   flushVisitorPending(uid);
   // Join/agent frames the widget never acked. A ping is enough to land Assign
   // without a page reload, without replaying the whole recent backlog.
+  // Only stragglers: resending every unacked frame on each call made bursts O(n²).
   const prefix = uid + '#';
+  const now = Date.now();
   visitorMsgAcks.forEach(function (entry, key) {
     if (String(key).indexOf(prefix) !== 0 || !entry || !entry.raw) return;
+    if (now - (entry.lastSentAt || entry.at || 0) < VISITOR_UNACKED_RESEND_MS) return;
+    entry.lastSentAt = now;
     try { ws.send(entry.raw); } catch (eAck) { /* ignore */ }
   });
   replayVisitorJoinFrames(ws, uid);
@@ -925,12 +1011,11 @@ function countLiveVisitorSockets(uid, exceptWs) {
   uid = String(uid || '');
   if (!uid) return 0;
   let n = 0;
-  allSockets.forEach(function (client) {
+  const tabs = visitorSocketsByUid.get(uid);
+  if (!tabs) return 0;
+  tabs.forEach(function (client) {
     if (!client || client === exceptWs) return;
     if (client.readyState !== 0 && client.readyState !== 1) return;
-    const claims = client._lcClaims || {};
-    if (String(claims.role || '') !== 'visitor') return;
-    if (String(claims.visitor_uid || '') !== uid) return;
     n += 1;
   });
   return n;
@@ -972,6 +1057,7 @@ function persistVisitorLeftHttp(claims, presence) {
         'User-Agent': 'LiveChat-Realtime-SocketGone',
         ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
       },
+      agent: phpAgentFor(u),
       timeout: 5000,
     }, function (res) {
       res.on('data', function () {});
@@ -1004,9 +1090,10 @@ function scheduleVisitorSocketGoneLeft(ws) {
   cancelVisitorSocketGoneLeft(uid);
   const soft = (lastStatus === 'away' || lastStatus === 'minimized' || lastStatus === 'tab' || lastStatus === 'window');
   const wait = soft ? VISITOR_SOCKET_GONE_LEFT_SOFT_MS : VISITOR_SOCKET_GONE_LEFT_MS;
+  const tokenCid = parseInt(claims.conversation_id, 10) || 0;
   const snapClaims = {
     visitor_uid: uid,
-    conversation_id: parseInt(claims.conversation_id, 10) || 0,
+    conversation_id: visitorLatestCid.get(uid) || visitorSocketCid(ws),
     brand_id: parseInt(claims.brand_id, 10) || 0,
     agent_id: parseInt(claims.agent_id, 10) || 0,
   };
@@ -1016,8 +1103,11 @@ function scheduleVisitorSocketGoneLeft(ws) {
     if (countLiveVisitorSockets(uid, null) > 0) return;
     if (visitorSockets.get(uid)) return;
 
-    const cid = parseInt(snapClaims.conversation_id, 10) || 0;
+    // A reopen during the grace window moves the visitor to a newer chat.
+    const cid = visitorLatestCid.get(uid) || parseInt(snapClaims.conversation_id, 10) || 0;
     if (cid < 1) return;
+    snapClaims.conversation_id = cid;
+    rtStats.socketGoneLeft += 1;
 
     const presence = {
       status: 'left',
@@ -1029,6 +1119,8 @@ function scheduleVisitorSocketGoneLeft(ws) {
     };
     if (lastStatus) presence.from_status = lastStatus;
     const channels = ['conv:' + cid, 'staff:conv:' + cid];
+    // Agents may still sit on the chat the token was minted for.
+    if (tokenCid > 0 && tokenCid !== cid) channels.push('staff:conv:' + tokenCid);
     if (snapClaims.brand_id > 0) channels.push('brand:' + snapClaims.brand_id + ':inbox');
     if (snapClaims.agent_id > 0) channels.push('agent:' + snapClaims.agent_id);
     try {
@@ -1198,18 +1290,6 @@ function publishMany(channels, event, data) {
         if (uid && uids.indexOf(uid) === -1) uids.push(uid);
       });
     });
-    // Fallback: every currently mapped visitor socket when publishing conv traffic
-    if (event === 'message.new') {
-      (channels || []).forEach(function (ch) {
-        if (!/^conv:\d+$/.test(String(ch || ''))) return;
-        visitorSockets.forEach(function (sock, uid) {
-          if (!sock || sock.readyState !== 1) return;
-          if (sock._lcChannels && sock._lcChannels.has(String(ch)) && uids.indexOf(uid) === -1) {
-            uids.push(uid);
-          }
-        });
-      });
-    }
     uids.forEach(function (uid) {
       // Pass seenClients so uid path does not re-send the same socket this hop.
       const extra = deliverToVisitorUid(uid, event, data, seenClients);
@@ -1296,8 +1376,7 @@ function liveVisitorPresenceForCid(cid) {
   let best = null;
   visitorSockets.forEach(function (sock) {
     if (!sock || sock.readyState !== 1) return;
-    const claims = sock._lcClaims || {};
-    if ((parseInt(claims.conversation_id, 10) || 0) !== cid) return;
+    if (visitorSocketCid(sock) !== cid) return;
     const payload = sock._lcLastPresencePayload;
     if (payload && payload.visitor_presence) best = payload;
   });
@@ -1380,6 +1459,7 @@ const requestHandler = async function (req, res) {
     }
     try {
       const body = await readJson(req);
+      const tPub = Date.now();
       const event = String(body.event || '');
       const channels = Array.isArray(body.channels)
         ? body.channels.map(function (c) { return String(c || ''); }).filter(Boolean)
@@ -1396,6 +1476,13 @@ const requestHandler = async function (req, res) {
       // Remember BEFORE fanout so an immediate refresh/replay includes this frame
       if (event === 'message.new') {
         rememberMessageNew(channels, slimData);
+      }
+      if (event === 'message.new' || event === 'conversation.updated') {
+        const pubCid = parseInt(slimData && slimData.conversation_id, 10) || 0;
+        if (pubCid > 0) {
+          visitorUidsFromChannels(channels).forEach(function (uid) { noteVisitorCid(uid, pubCid, null); });
+          if (slimData.visitor_uid) noteVisitorCid(slimData.visitor_uid, pubCid, null);
+        }
       }
       const result = publishMany(channels, event, slimData);
       // Backward compatible if an old publishMany returned a bare number
@@ -1421,7 +1508,6 @@ const requestHandler = async function (req, res) {
               fresh: isVisitorSocketFresh(sock),
               buffered: typeof sock.bufferedAmount === 'number' ? sock.bufferedAmount : -1,
             });
-            try { refreshVisitorSocket(sock); } catch (eR) { /* ignore */ }
           });
         });
         const next = {
@@ -1450,6 +1536,7 @@ const requestHandler = async function (req, res) {
           try { emitDeliveredReceiptAfterVisitorWire(slimData); } catch (eTick) { /* ignore */ }
         }
       }
+      noteSlow('publish', Date.now() - tPub);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         ok: true,
@@ -1551,24 +1638,63 @@ const requestHandler = async function (req, res) {
 
 /* realtime/server/modules/07-server.js — part 7 of server.js */
   if ((req.method === 'GET' || req.method === 'HEAD') && urlPath === '/health') {
+    const brief = /[?&]brief=1(?:&|$)/.test(String(req.url || ''));
     const channels = [];
     channelSubs.forEach(function (set, name) {
+      if (brief) { channels.push(null); return; }
       let live = 0;
       set.forEach(function (client) {
         if (client.readyState === 1) live += 1;
       });
       channels.push({ channel: name, subscribers: set.size, live: live });
     });
+    const roles = { visitor: 0, agent: 0, unauthed: 0, other: 0, suspect: 0 };
+    allSockets.forEach(function (client) {
+      if ((client._lcMissedPongs || 0) >= 1) roles.suspect += 1;
+      if (!client._lcAuthed) { roles.unauthed += 1; return; }
+      const r = String((client._lcClaims && client._lcClaims.role) || '');
+      if (r === 'visitor' || r === 'agent') roles[r] += 1;
+      else roles.other += 1;
+    });
     const body = JSON.stringify({
       ok: true,
       build: REALTIME_BUILD,
+      epoch: RT_EPOCH,
       pid: process.pid,
+      uptimeSec: Math.round((Date.now() - rtStats.bootAt) / 1000),
+      process: (function () {
+        const mem = process.memoryUsage();
+        const cpu = process.cpuUsage();
+        return {
+          rssMb: Math.round(mem.rss / 1048576 * 10) / 10,
+          heapUsedMb: Math.round(mem.heapUsed / 1048576 * 10) / 10,
+          cpuUserMs: Math.round(cpu.user / 1000),
+          cpuSystemMs: Math.round(cpu.system / 1000),
+        };
+      })(),
+      heartbeat: { intervalMs: HEARTBEAT_MS, maxMissed: HEARTBEAT_MAX_MISSED },
+      sockets: { total: allSockets.size, roles: roles },
+      zombieTerminated: rtStats.zombieTerminated,
+      lastZombieAt: rtStats.lastZombieAt || null,
+      socketGoneLeft: rtStats.socketGoneLeft,
+      socketErrors: rtStats.socketErrors || 0,
+      slowMaxMs: rtStats.slowMax,
+      ackLatencyMs: {
+        samples: rtStats.ackSamples.length,
+        p50: percentile(rtStats.ackSamples, 50),
+        p95: percentile(rtStats.ackSamples, 95),
+      },
+      eventLoopLagMs: {
+        p50: Math.round(loopDelay.percentile(50) / 1e5) / 10,
+        p99: Math.round(loopDelay.percentile(99) / 1e5) / 10,
+        max: Math.round(loopDelay.max / 1e5) / 10,
+      },
       visitorSockets: visitorSockets.size,
       visitorSse: visitorSse.size,
       visitorPending: visitorPending.size,
       channels: channels.length,
       lastMessageNew: lastMessageNew,
-      detail: channels,
+      detail: brief ? undefined : channels,
     });
     res.writeHead(200, {
       'Content-Type': 'application/json',
@@ -1586,16 +1712,40 @@ const requestHandler = async function (req, res) {
   res.end();
 };
 
+/** Round-robin slot so periodic sweeps touch 1/SWEEP_SLICES of sockets per tick. */
+let socketSlotSeq = 0;
+
 function wireWebSocket(server) {
-  const wss = new WebSocketServer({ server });
+  // Client frames are small JSON (largest: 2000-char visitor message). The ws
+  // default (100 MiB) lets one socket exhaust memory.
+  const wss = new WebSocketServer({ server, maxPayload: envInt('LC_WS_MAX_PAYLOAD', 256 * 1024) });
 
   wss.on('connection', function (ws, req) {
     ws._lcAuthed = false;
     ws._lcUa = String((req && req.headers && req.headers['user-agent']) || '').slice(0, 400);
     ws._lcIp = visitorIpFromRequest(req);
+    ws._lcMissedPongs = 0;
+    ws._lcSlot = (socketSlotSeq++) % SWEEP_SLICES;
     allSockets.add(ws);
 
+    // Unhandled 'error' on a socket would crash the whole process. ws closes the
+    // connection itself (with the right close code), so only count it here.
+    ws.on('error', function () {
+      rtStats.socketErrors = (rtStats.socketErrors || 0) + 1;
+    });
+
+    ws.on('pong', function () {
+      ws._lcMissedPongs = 0;
+      const claims = ws._lcClaims || {};
+      if (ws._lcAuthed && String(claims.role || '') === 'visitor') {
+        touchVisitorSocket(ws);
+        const uid = String(claims.visitor_uid || '');
+        if (uid && visitorPending.has(uid)) flushVisitorPending(uid);
+      }
+    });
+
     ws.on('message', function (raw) {
+      ws._lcMissedPongs = 0;
       let msg;
       try { msg = JSON.parse(String(raw)); } catch (e) { return; }
       if (!msg || !msg.type) return;
@@ -1633,6 +1783,7 @@ function wireWebSocket(server) {
         }
         ws._lcAuthed = true;
         ws._lcClaims = claims;
+        indexVisitorSocket(ws);
         touchVisitorSocket(ws);
         registerVisitorSocket(ws);
         if (String(claims.role || '') === 'agent') {
@@ -1673,6 +1824,8 @@ function wireWebSocket(server) {
         const ch = String(msg.channel || '');
         if (!/^(conv|agent|brand|visitor|staff):/.test(ch)) return;
         const claims = ws._lcClaims || {};
+        // staff:* carries internal notes and staff-only frames.
+        if (String(claims.role || '') === 'visitor' && /^staff:/.test(ch)) return;
         const allowed = Array.isArray(claims.channels)
           ? claims.channels.map(function (c) { return String(c); })
           : [];
@@ -1859,7 +2012,8 @@ function wireWebSocket(server) {
         const claimCid = parseInt(claims.conversation_id, 10) || 0;
         const data = (msg.data && typeof msg.data === 'object') ? msg.data : {};
         let cid = parseInt(data.conversation_id, 10) || 0;
-        if (cid < 1) cid = claimCid;
+        if (cid > 0) noteVisitorCid(claims.visitor_uid, cid, ws);
+        if (cid < 1) cid = visitorSocketCid(ws) || claimCid;
         if (cid < 1) return;
         const convCh = 'conv:' + cid;
         const staffCh = 'staff:conv:' + cid;
@@ -1899,10 +2053,13 @@ function wireWebSocket(server) {
     });
 
     ws.on('close', function () {
+      const t0 = Date.now();
       // Snapshot before unsubscribe clears claims from tip maps.
       try { scheduleVisitorSocketGoneLeft(ws); } catch (eLeft) { /* ignore */ }
       allSockets.delete(ws);
+      unindexVisitorSocket(ws);
       unsubscribeAll(ws);
+      noteSlow('socketClose', Date.now() - t0);
     });
   });
 
@@ -1913,18 +2070,64 @@ function wireWebSocket(server) {
 // background tab stops sending its own pings.
 // Also replay recent message.new to visitors — same path that makes
 // `pm2 restart` suddenly show missed bubbles (auth/subscribe replay).
+// Both periodic loops touch every socket. Doing all of them in one tick blocked
+// the event loop for hundreds of ms at 2k sockets, so each tick handles one slice.
+const SWEEP_SLICES = 10;
+let appPingTick = 0;
+const APP_PING_JSON = JSON.stringify({ type: 'ping' });
 setInterval(function () {
+  const t0 = Date.now();
+  const slice = appPingTick++ % SWEEP_SLICES;
   allSockets.forEach(function (ws) {
+    if ((ws._lcSlot || 0) !== slice) return;
     if (!ws._lcAuthed || ws.readyState !== 1) return;
-    try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) { /* ignore */ }
+    try { ws.send(APP_PING_JSON); } catch (e) { /* ignore */ }
     if (String((ws._lcClaims && ws._lcClaims.role) || '') === 'visitor') {
       try { refreshVisitorSocket(ws); } catch (eRef) { /* ignore */ }
     }
   });
-  visitorPending.forEach(function (_list, uid) {
-    flushVisitorPending(uid);
+  if (slice === 0) {
+    visitorPending.forEach(function (_list, uid) {
+      flushVisitorPending(uid);
+    });
+  }
+  noteSlow('appPingLoop', Date.now() - t0);
+}, Math.round(8000 / SWEEP_SLICES));
+
+// RFC 6455 heartbeat: a peer that cannot answer pings (killed tab, lost network,
+// sleeping laptop) is terminated so close → socket-gone Left actually runs.
+let heartbeatTick = 0;
+setInterval(function () {
+  const t0 = Date.now();
+  const slice = heartbeatTick++ % SWEEP_SLICES;
+  allSockets.forEach(function (ws) {
+    if ((ws._lcSlot || 0) !== slice) return;
+    if (ws.readyState !== 1) return;
+    if ((ws._lcMissedPongs || 0) >= HEARTBEAT_MAX_MISSED) {
+      rtStats.zombieTerminated += 1;
+      rtStats.lastZombieAt = Date.now();
+      try { ws.terminate(); } catch (eT) { /* ignore */ }
+      return;
+    }
+    ws._lcMissedPongs = (ws._lcMissedPongs || 0) + 1;
+    try { ws.ping(); } catch (eP) {
+      try { ws.terminate(); } catch (eT2) { /* ignore */ }
+    }
   });
-}, 8000);
+  // Drop conversation hints for visitors with no socket and no pending Left.
+  if (slice === 0 && visitorLatestCid.size > 0) {
+    visitorLatestCid.forEach(function (_cid, uid) {
+      if (!visitorSocketsByUid.has(uid) && !visitorSocketGoneLeftTimers.has(uid)) visitorLatestCid.delete(uid);
+    });
+  }
+  noteSlow('heartbeatSweep', Date.now() - t0);
+}, Math.max(10, Math.round(HEARTBEAT_MS / SWEEP_SLICES)));
+
+// /health lag and slow-path maxima cover the last minute, not the whole uptime.
+setInterval(function () {
+  loopDelay.reset();
+  rtStats.slowMax = {};
+}, 60000);
 
 const httpServer = http.createServer(requestHandler);
 wireWebSocket(httpServer);
