@@ -125,12 +125,61 @@
         return;
     }
 
+    var pendingLiveById = {};
+
+    function rememberLiveMessage(m) {
+        var mid = parseInt(m && m.id, 10) || 0;
+        if (mid < 1) return;
+        pendingLiveById[mid] = m;
+    }
+
+    function clearPendingLiveMessages() {
+        pendingLiveById = {};
+    }
+
+    function placeLiveMessageHtml(m) {
+        var html = renderMessage(m);
+        if (!html || !messagesEl) return;
+        var mid = parseInt(m.id, 10) || 0;
+        if (mid < 1) {
+            messagesEl.insertAdjacentHTML('beforeend', html);
+            return;
+        }
+        var nodes = messagesEl.querySelectorAll('.lc-msg[data-id]');
+        for (var i = 0; i < nodes.length; i++) {
+            var raw = nodes[i].getAttribute('data-id') || '';
+            if (raw.indexOf('temp_') === 0) continue;
+            var other = parseInt(raw, 10) || 0;
+            if (other > mid) {
+                nodes[i].insertAdjacentHTML('beforebegin', html);
+                return;
+            }
+        }
+        messagesEl.insertAdjacentHTML('beforeend', html);
+    }
+
+    function flushPendingLiveMessages() {
+        if (!messagesEl) return;
+        var ids = Object.keys(pendingLiveById).map(function (k) {
+            return parseInt(k, 10) || 0;
+        }).filter(function (id) { return id > 0; });
+        ids.sort(function (a, b) { return a - b; });
+        ids.forEach(function (id) {
+            var row = pendingLiveById[id];
+            delete pendingLiveById[id];
+            if (!row) return;
+            if (messagesEl.querySelector('.lc-msg[data-id="' + id + '"]')) return;
+            placeLiveMessageHtml(row);
+        });
+    }
+
     function appendLiveMessage(m) {
         if (!m || !messagesEl) return;
         var mid = parseInt(m.id, 10) || 0;
         var domId = mid > 0 ? String(mid) : (m.id ? String(m.id) : '');
         // Close lines must still paint when the server omits a numeric id.
         if (!domId || (mid < 1 && m.sender_type !== 'system')) return;
+        if (needsFullHistory && mid > 0) rememberLiveMessage(m);
         if (messagesEl.querySelector('.lc-msg[data-id="' + domId + '"]')) {
             if (mid > lastMsgId) lastMsgId = mid;
             return;
@@ -173,7 +222,7 @@
             if (mid > lastMsgId) lastMsgId = mid;
             return;
         }
-        messagesEl.insertAdjacentHTML('beforeend', renderMessage(m));
+        placeLiveMessageHtml(m);
         if (mid > lastMsgId) lastMsgId = mid;
         if (window.LCTime) window.LCTime.scan(messagesEl);
         // Same account on another browser has no local temp bubble.

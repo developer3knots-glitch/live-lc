@@ -1,6 +1,14 @@
 /**
  * admin-chat/40-send-reply.js — Send reply
  */
+    var agentSendChain = Promise.resolve();
+
+    function enqueueAgentHttp(job) {
+        var run = agentSendChain.then(job, job);
+        agentSendChain = run.then(function () {}, function () {});
+        return run;
+    }
+
     function sendReply() {
         if (pendingAttachments.length) {
             sendPendingAttachment();
@@ -87,7 +95,7 @@
             scrollMessagesToBottom(true);
         }
 
-        fetch(base + '/api/agent-send.php', {
+        enqueueAgentHttp(function () { return fetch(base + '/api/agent-send.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -146,6 +154,7 @@
                     sendBtn.disabled = false;
                 }
             }
+        });
         });
     }
 

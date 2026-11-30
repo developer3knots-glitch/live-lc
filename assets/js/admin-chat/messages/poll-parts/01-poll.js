@@ -88,6 +88,7 @@
                     var unsavedPresence = keepUnsavedPresenceLogs(incomingPresenceIds);
                     messagesEl.innerHTML = html;
                     restoreUnsavedPresenceLogs(unsavedPresence);
+                    if (typeof flushPendingLiveMessages === 'function') flushPendingLiveMessages();
                     needsFullHistory = false;
                     loadPriorThreads(selectedId);
                     // Never jump lastMsgId to message_cursor — that skips unpainted rows

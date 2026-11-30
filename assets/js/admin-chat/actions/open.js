@@ -82,6 +82,7 @@
         maxKnownDeliveredAgentMsgId = 0;
         clearReceiptSyncBursts();
         messagesEl.innerHTML = '';
+        if (typeof clearPendingLiveMessages === 'function') clearPendingLiveMessages();
         setChatThreadOpen(true);
         lastJourneyId = 0;
         chatTransferredAway = false;

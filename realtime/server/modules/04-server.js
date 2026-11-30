@@ -1,17 +1,37 @@
 /* realtime/server/modules/04-server.js — part 4 of server.js */
-/** Persist a visitor bubble via PHP, then return message_id on this socket only. */
+/** One save at a time per chat so burst sends keep id order. */
+const visitorSendTail = new Map();
+
 function forwardVisitorMessage(ws, claims, data) {
+  const cid = parseInt((data && data.conversation_id) || 0, 10) || 0;
+  const uid = String((claims && claims.visitor_uid) || '');
+  const key = cid > 0 ? ('c:' + cid) : ('u:' + uid);
+  const prev = visitorSendTail.get(key) || Promise.resolve();
+  const run = prev.then(function () {
+    return forwardVisitorMessageNow(ws, claims, data);
+  }, function () {
+    return forwardVisitorMessageNow(ws, claims, data);
+  });
+  const tail = run.then(function () { return null; }, function () { return null; });
+  visitorSendTail.set(key, tail);
+  tail.then(function () {
+    if (visitorSendTail.get(key) === tail) visitorSendTail.delete(key);
+  });
+}
+
+/** Persist a visitor bubble via PHP, then return message_id on this socket only. */
+function forwardVisitorMessageNow(ws, claims, data) {
   const tempId = String((data && data.temp_id) || '').replace(/[^\w.-]/g, '').slice(0, 80);
   const uid = String((claims && claims.visitor_uid) || '');
   const cid = parseInt((data && data.conversation_id) || 0, 10) || 0;
   const message = String((data && data.message) || '').trim();
   if (!uid || cid < 1 || !message || !VISITOR_SEND_URL) {
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Could not send. Please try again.' });
-    return;
+    return Promise.resolve();
   }
   if (message.length > 2000) {
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Message too long.' });
-    return;
+    return Promise.resolve();
   }
   const ip = String((ws && ws._lcIp) || (data && data.public_ipv4) || '');
   const bodyObj = {
@@ -28,9 +48,10 @@ function forwardVisitorMessage(ws, claims, data) {
   let u;
   try { u = new URL(VISITOR_SEND_URL); } catch (eUrl) {
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Could not send. Please try again.' });
-    return;
+    return Promise.resolve();
   }
   const lib = u.protocol === 'https:' ? https : http;
+  return new Promise(function (resolve) {
   const req = lib.request({
     protocol: u.protocol,
     hostname: u.hostname,
@@ -59,6 +80,7 @@ function forwardVisitorMessage(ws, claims, data) {
           success: false,
           error: (parsed && parsed.error) ? String(parsed.error) : 'Could not send. Please try again.',
         });
+        resolve();
         return;
       }
       replyVisitorSend(ws, {
@@ -68,17 +90,21 @@ function forwardVisitorMessage(ws, claims, data) {
         status: String(parsed.status || ''),
         reopened: !!parsed.reopened,
       });
+      resolve();
     });
   });
   req.on('error', function () {
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Could not send. Please try again.' });
+    resolve();
   });
   req.on('timeout', function () {
     try { req.destroy(); } catch (eT) { /* ignore */ }
     replyVisitorSend(ws, { temp_id: tempId, success: false, error: 'Could not send. Please try again.' });
+    resolve();
   });
   req.write(body);
   req.end();
+  });
 }
 
 /** Replay recent chat frames + pending to a live visitor socket. */

@@ -9861,6 +9861,12 @@ var LC_WIDGET_BUILD = 311;
             el.classList.remove('lcw-msg-pending', 'lcw-msg-failed');
             el.removeAttribute('data-retrying');
             try {
+                var box = document.getElementById('lc-panel-messages');
+                if (box && el.parentNode === box && typeof placeInTranscript === 'function') {
+                    placeInTranscript(box, el, mid);
+                }
+            } catch (ePlace) {}
+            try {
                 updateVisitorTicks(String(mid), m.delivery_status || (m.is_read ? 'read' : (m.is_delivered ? 'delivered' : 'sent')));
             } catch (eTicks) {}
             dropExtraMessageNodes(mid);
