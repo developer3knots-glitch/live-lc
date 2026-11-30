@@ -28,6 +28,11 @@ $onlineSec = 120; // background tabs throttle the 15s ping to about a minute
 $leftSec = 86400;
 
 try {
+    // Traffic used to skip this — idle "Chatting" rows stayed forever until
+    // someone opened the thread (agent-poll) or refreshed the Chats inbox.
+    if (function_exists('lc_sweep_inactive_conversations')) {
+        lc_sweep_inactive_conversations(lc_agent_account_id($agent));
+    }
     $db = lc_db();
     if (function_exists('lc_ensure_conversation_client_ip_schema')) {
         lc_ensure_conversation_client_ip_schema();
