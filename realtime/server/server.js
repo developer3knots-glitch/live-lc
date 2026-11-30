@@ -85,7 +85,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 45;
+const REALTIME_BUILD = 46;
 
 function envInt(name, fallback) {
   const n = parseInt(process.env[name] || '', 10);
@@ -100,6 +100,17 @@ const HEARTBEAT_MAX_MISSED = envInt('LC_HEARTBEAT_MAX_MISSED', 2);
 const VISITOR_FRESH_MS = envInt('LC_VISITOR_FRESH_MS', 60000);
 /** Unacked message.new is re-sent on ping/refresh only after this long without an ack. */
 const VISITOR_UNACKED_RESEND_MS = envInt('LC_VISITOR_UNACKED_RESEND_MS', 3000);
+/**
+ * Every message.new stays here until the widget acks the paint, and is re-sent on
+ * each new visitor socket. Covers phones that slept past the replay window and
+ * sends into a socket that still looked alive. Bounded per visitor.
+ */
+const VISITOR_UNACKED_TTL_MS = envInt('LC_VISITOR_UNACKED_TTL_MS', 30 * 60 * 1000);
+const VISITOR_UNACKED_MAX = 100;
+/** A frame the widget keeps refusing to ack (filtered line) stops being re-sent. */
+const VISITOR_UNACKED_MAX_RESENDS = 8;
+/** @type {Map<string, Map<string, {raw:string, at:number, resends:number}>>} uid → message id → frame */
+const visitorUnacked = new Map();
 
 /** Keep-alive pools for Node → PHP bridge calls (no TLS handshake per message). */
 const phpHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16, timeout: 15000 });
@@ -425,7 +436,66 @@ function ackKey(uid, messageId) {
   return String(uid || '') + '#' + String(messageId || '');
 }
 
+function rememberVisitorUnacked(uid, messageId, raw) {
+  uid = String(uid || '');
+  messageId = String(messageId || '');
+  if (!uid || !messageId || !raw) return;
+  let byId = visitorUnacked.get(uid);
+  if (!byId) {
+    byId = new Map();
+    visitorUnacked.set(uid, byId);
+  }
+  const prev = byId.get(messageId);
+  if (prev) {
+    prev.raw = raw;
+    return;
+  }
+  byId.set(messageId, { raw: raw, at: Date.now(), resends: 0 });
+  while (byId.size > VISITOR_UNACKED_MAX) byId.delete(byId.keys().next().value);
+}
+
+function forgetVisitorUnacked(uid, messageId) {
+  uid = String(uid || '');
+  const byId = visitorUnacked.get(uid);
+  if (!byId) return;
+  byId.delete(String(messageId || ''));
+  if (!byId.size) visitorUnacked.delete(uid);
+}
+
+/** New visitor socket: re-send every reply this visitor has not acked yet, oldest first. */
+function resendVisitorUnacked(ws) {
+  const uid = String((ws && ws._lcClaims && ws._lcClaims.visitor_uid) || '');
+  const byId = uid ? visitorUnacked.get(uid) : null;
+  if (!byId || !ws || ws.readyState !== 1) return 0;
+  const now = Date.now();
+  let n = 0;
+  byId.forEach(function (entry, mid) {
+    if ((now - entry.at) > VISITOR_UNACKED_TTL_MS || entry.resends >= VISITOR_UNACKED_MAX_RESENDS) {
+      byId.delete(mid);
+      return;
+    }
+    try {
+      ws.send(entry.raw);
+      entry.resends += 1;
+      n += 1;
+    } catch (eS) { /* ignore */ }
+  });
+  if (!byId.size) visitorUnacked.delete(uid);
+  return n;
+}
+
+function pruneVisitorUnacked() {
+  const now = Date.now();
+  visitorUnacked.forEach(function (byId, uid) {
+    byId.forEach(function (entry, mid) {
+      if ((now - entry.at) > VISITOR_UNACKED_TTL_MS) byId.delete(mid);
+    });
+    if (!byId.size) visitorUnacked.delete(uid);
+  });
+}
+
 function clearVisitorMsgAck(uid, messageId) {
+  forgetVisitorUnacked(uid, messageId);
   const key = ackKey(uid, messageId);
   const entry = visitorMsgAcks.get(key);
   if (!entry) return;
@@ -524,7 +594,10 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
   if (event === 'message.new' || closePayload) {
     // Ack timer retransmits if the widget never confirms; the heartbeat kills dead pipes.
     const mid = (data && data.message && data.message.id) || (data && data.message_id) || 0;
-    if (event === 'message.new' && mid) armVisitorMsgAck(uid, mid, raw);
+    if (event === 'message.new' && mid) {
+      rememberVisitorUnacked(uid, mid, raw);
+      armVisitorMsgAck(uid, mid, raw);
+    }
     // No live socket got it: hold until the visitor reconnects (flushed on auth/pong).
     if (!reached) {
       queueVisitorPending(uid, raw);
@@ -533,7 +606,7 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
         const remain = list.filter(function (item) { return item !== raw; });
         if (remain.length) visitorPending.set(uid, remain);
         else visitorPending.delete(uid);
-      }, 120000);
+      }, RECENT_TTL_MS);
     }
   }
   return n;
@@ -1203,7 +1276,7 @@ function publish(channel, event, data) {
 /** Recent message.new — replay on late subscribe (missed live publish). */
 const recentMessageNew = new Map(); // key: conv:ID | visitor:UID → [{payload, ts}]
 const RECENT_MAX = 25;
-const RECENT_TTL_MS = 120000;
+const RECENT_TTL_MS = envInt('LC_RECENT_TTL_MS', 120000);
 
 function rememberMessageNew(channels, data) {
   const payload = {
@@ -1259,7 +1332,7 @@ function publishMany(channels, event, data) {
   data = slimEventData(event, data || {});
   if (event === 'visitor.presence' && !acceptVisitorPresence(channels, data)) {
     rtStats.presenceDropped += 1;
-    return 0;
+    return { delivered: 0, visitorDelivered: 0, dropped: true };
   }
   const payload = JSON.stringify({
     type: 'event',
@@ -1773,6 +1846,7 @@ const requestHandler = async function (req, res) {
       visitorSockets: visitorSockets.size,
       visitorSse: visitorSse.size,
       visitorPending: visitorPending.size,
+      visitorUnacked: visitorUnacked.size,
       channels: channels.length,
       lastMessageNew: lastMessageNew,
       detail: brief ? undefined : channels,
@@ -1872,7 +1946,7 @@ function wireWebSocket(server) {
         }
         const channels = Array.isArray(claims.channels) ? claims.channels : [];
         channels.forEach(function (ch) { subscribe(ws, String(ch)); });
-        ws.send(JSON.stringify({ type: 'auth.ok', channels: Array.from(ws._lcChannels || []) }));
+        ws.send(JSON.stringify({ type: 'auth.ok', channels: Array.from(ws._lcChannels || []), epoch: RT_EPOCH }));
         // Replay recent chat frames for rooms in this token (covers publish-before-join).
         // Agents get agent:/staff:conv: replay too — no HTTP poll catch-up.
         channels.forEach(function (ch) {
@@ -1886,6 +1960,7 @@ function wireWebSocket(server) {
           }
         });
         flushVisitorPending(String(claims.visitor_uid || ''));
+        if (String(claims.role || '') === 'visitor') resendVisitorUnacked(ws);
         return;
       }
 
@@ -2215,6 +2290,7 @@ setInterval(function () {
   loopDelay.reset();
   rtStats.slowMax = {};
   prunePresenceStore();
+  pruneVisitorUnacked();
 }, 60000);
 
 const httpServer = http.createServer(requestHandler);

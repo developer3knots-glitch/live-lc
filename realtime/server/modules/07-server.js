@@ -56,6 +56,7 @@
       visitorSockets: visitorSockets.size,
       visitorSse: visitorSse.size,
       visitorPending: visitorPending.size,
+      visitorUnacked: visitorUnacked.size,
       channels: channels.length,
       lastMessageNew: lastMessageNew,
       detail: brief ? undefined : channels,
@@ -155,7 +156,7 @@ function wireWebSocket(server) {
         }
         const channels = Array.isArray(claims.channels) ? claims.channels : [];
         channels.forEach(function (ch) { subscribe(ws, String(ch)); });
-        ws.send(JSON.stringify({ type: 'auth.ok', channels: Array.from(ws._lcChannels || []) }));
+        ws.send(JSON.stringify({ type: 'auth.ok', channels: Array.from(ws._lcChannels || []), epoch: RT_EPOCH }));
         // Replay recent chat frames for rooms in this token (covers publish-before-join).
         // Agents get agent:/staff:conv: replay too — no HTTP poll catch-up.
         channels.forEach(function (ch) {
@@ -169,6 +170,7 @@ function wireWebSocket(server) {
           }
         });
         flushVisitorPending(String(claims.visitor_uid || ''));
+        if (String(claims.role || '') === 'visitor') resendVisitorUnacked(ws);
         return;
       }
 

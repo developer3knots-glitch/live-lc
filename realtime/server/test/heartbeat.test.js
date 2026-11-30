@@ -56,7 +56,7 @@ test('zombie visitor (never answers pings) is terminated and Left is published',
   }, 1000, 'Left persisted to PHP');
 
   const health = await srv.http('GET', '/health?brief=1');
-  assert.equal(health.build, 45);
+  assert.equal(health.build, 46);
   assert.ok(health.zombieTerminated >= 1);
   assert.ok(health.epoch);
   closeAll([agent, zombie]);

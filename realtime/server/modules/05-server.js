@@ -41,7 +41,7 @@ function publish(channel, event, data) {
 /** Recent message.new — replay on late subscribe (missed live publish). */
 const recentMessageNew = new Map(); // key: conv:ID | visitor:UID → [{payload, ts}]
 const RECENT_MAX = 25;
-const RECENT_TTL_MS = 120000;
+const RECENT_TTL_MS = envInt('LC_RECENT_TTL_MS', 120000);
 
 function rememberMessageNew(channels, data) {
   const payload = {
@@ -97,7 +97,7 @@ function publishMany(channels, event, data) {
   data = slimEventData(event, data || {});
   if (event === 'visitor.presence' && !acceptVisitorPresence(channels, data)) {
     rtStats.presenceDropped += 1;
-    return 0;
+    return { delivered: 0, visitorDelivered: 0, dropped: true };
   }
   const payload = JSON.stringify({
     type: 'event',

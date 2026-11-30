@@ -240,6 +240,7 @@ setInterval(function () {
   loopDelay.reset();
   rtStats.slowMax = {};
   prunePresenceStore();
+  pruneVisitorUnacked();
 }, 60000);
 
 const httpServer = http.createServer(requestHandler);

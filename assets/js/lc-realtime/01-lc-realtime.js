@@ -158,24 +158,63 @@
         });
     };
 
+    /** Drop the current socket and dial again now (no backoff). */
+    WebSocketDriver.prototype._reconnectNow = function () {
+        if (!this.shouldRun) return;
+        if (this._probeTimer) {
+            clearTimeout(this._probeTimer);
+            this._probeTimer = null;
+        }
+        if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+        }
+        if (this.connected) this._downSince = this._downSince || Date.now();
+        this.connected = false;
+        this._opening = false;
+        this._clearSocket(true);
+        this.retries = 0;
+        this.openSocket();
+    };
+
+    /**
+     * Wake / network change. A phone can come back with readyState OPEN on a TCP
+     * that died while asleep (Wi-Fi↔4G, NAT timeout) and never get a close.
+     * Ping and require any frame back quickly; otherwise dial a fresh socket.
+     */
+    WebSocketDriver.prototype._probeLiveness = function () {
+        var self = this;
+        if (!self.shouldRun) return;
+        if (!self.isConnected()) {
+            if (!self._opening) self._reconnectNow();
+            return;
+        }
+        if (self._probeTimer) return;
+        var sentAt = Date.now();
+        try { self.ws.send(JSON.stringify({ type: 'ping' })); } catch (e) { /* ignore */ }
+        self._probeTimer = setTimeout(function () {
+            self._probeTimer = null;
+            if (!self.shouldRun) return;
+            if ((self._lastFrameAt || 0) >= sentAt) return;
+            self._reconnectNow();
+        }, self.opts.probeTimeoutMs || 2500);
+    };
+
     WebSocketDriver.prototype._bindVisibility = function () {
         var self = this;
-        if (self._visBound || !global.document || !global.document.addEventListener) return;
+        if (self._visBound) return;
         self._visBound = true;
-        global.document.addEventListener('visibilitychange', function () {
-            if (!self.shouldRun || global.document.visibilityState !== 'visible') return;
-            if (self.isConnected()) {
-                self._lastPongAt = Date.now();
-                try { self.ws.send(JSON.stringify({ type: 'ping' })); } catch (e) { /* ignore */ }
-                return;
-            }
-            if (self.reconnectTimer) {
-                clearTimeout(self.reconnectTimer);
-                self.reconnectTimer = null;
-            }
-            self.retries = 0;
-            self.openSocket();
-        });
+        var doc = global.document;
+        if (doc && doc.addEventListener) {
+            doc.addEventListener('visibilitychange', function () {
+                if (doc.visibilityState === 'visible') self._probeLiveness();
+            });
+        }
+        if (typeof global.addEventListener === 'function') {
+            global.addEventListener('online', function () { self._probeLiveness(); });
+            global.addEventListener('pageshow', function () { self._probeLiveness(); });
+            global.addEventListener('focus', function () { self._probeLiveness(); });
+        }
     };
 
     WebSocketDriver.prototype.connect = function () {

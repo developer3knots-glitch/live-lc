@@ -51,8 +51,9 @@ function percentile(list, p) {
 /**
  * @param {object} timings env overrides (LC_HEARTBEAT_MS etc.)
  */
-async function startServer(timings) {
-  const secret = 'test-secret-' + crypto.randomBytes(4).toString('hex');
+/** reuse: { port, secret } to boot a replacement server for an already-running one (restart tests). */
+async function startServer(timings, reuse) {
+  const secret = (reuse && reuse.secret) || 'test-secret-' + crypto.randomBytes(4).toString('hex');
   const presencePosts = [];
   const stub = http.createServer(function (req, res) {
     let raw = '';
@@ -65,7 +66,7 @@ async function startServer(timings) {
   });
   await new Promise(function (r) { stub.listen(0, '127.0.0.1', r); });
   const stubPort = stub.address().port;
-  const port = await freePort();
+  const port = (reuse && reuse.port) || await freePort();
   const serverFile = process.env.LC_TEST_SERVER || path.join(__dirname, '..', 'server.js');
   // LC_TEST_PROFILE_MS: write a .cpuprofile to test/profiles after N ms (needs a clean exit).
   const profileMs = parseInt(process.env.LC_TEST_PROFILE_MS || '0', 10);

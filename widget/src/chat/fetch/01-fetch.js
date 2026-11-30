@@ -38,7 +38,8 @@
         var hasBubbles = !messagesNeedHistoryReload();
 
         // WS-only: block ALL visitor-poll except empty-transcript one-shot seed.
-        if (blockHttpMessageSync() || (isVisitorWsLive() && !window.__lcForcePollOnce)) {
+        if (!window.__lcResumeCatchupOnce
+            && (blockHttpMessageSync() || (isVisitorWsLive() && !window.__lcForcePollOnce))) {
             if (!(isHistoryLoad && !hasBubbles)) {
                 if (typeof done === 'function') done();
                 return;

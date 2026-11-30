@@ -31,6 +31,10 @@
         this.shouldRun = false;
         this.connected = false;
         this._opening = false;
+        if (this._probeTimer) {
+            clearTimeout(this._probeTimer);
+            this._probeTimer = null;
+        }
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -43,6 +47,7 @@
         var self = this;
         if (!self.shouldRun) return;
         self.connected = false;
+        if (!self._downSince) self._downSince = Date.now();
         emitAll(self.handlers, 'disconnected', { mode: 'ws' });
         if (typeof self.opts.fallbackPoll === 'function') {
             try { self.opts.fallbackPoll(); } catch (e) { /* ignore */ }
@@ -126,6 +131,12 @@
                     } catch (eDbg) {}
 
                     if (msg.type === 'auth.ok') {
+                        var resumed = !!self._everConnected;
+                        var downMs = self._downSince ? (Date.now() - self._downSince) : 0;
+                        var epochChanged = !!(msg.epoch && self._epoch && msg.epoch !== self._epoch);
+                        self._everConnected = true;
+                        self._downSince = 0;
+                        if (msg.epoch) self._epoch = msg.epoch;
                         self.connected = true;
                         self.retries = 0;
                         self._lastPongAt = Date.now();
@@ -136,6 +147,10 @@
                         // Re-join dynamic channels (e.g. conv:ID) after every auth/reconnect
                         self._flushWantedChannels();
                         emitAll(self.handlers, 'connected', { mode: 'ws', channels: msg.channels || [] });
+                        // After a gap the page may have missed frames the server no longer holds.
+                        if (resumed) {
+                            emitAll(self.handlers, 'resumed', { downMs: downMs, epochChanged: epochChanged });
+                        }
                         if (self.pingTimer) clearInterval(self.pingTimer);
                         self._lastPingTick = Date.now();
                         self.pingTimer = setInterval(function () {
@@ -143,10 +158,10 @@
                             var now = Date.now();
                             var gap = now - (self._lastPingTick || now);
                             self._lastPingTick = now;
-                            // Background tabs freeze timers. A late tick is not a dead socket.
+                            // Background tabs freeze timers. A late tick is not proof of a dead
+                            // socket, but the pipe may have died while frozen — probe it.
                             if (gap > 30000) {
-                                self._lastPongAt = now;
-                                try { self.ws.send(JSON.stringify({ type: 'ping' })); } catch (e2) {}
+                                self._probeLiveness();
                                 return;
                             }
                             // Dead / half-open watchdog: require ~3 missed ping rounds (~15s).

@@ -3903,7 +3903,7 @@ var LC_WIDGET_BUILD = 312;
             return;
         }
         var s = document.createElement('script');
-        s.src = siteUrl + '/assets/js/lc-realtime.js?v=22';
+        s.src = siteUrl + '/assets/js/lc-realtime.js?v=23';
         s.async = true;
         s.setAttribute('data-lc-realtime', '1');
         s.onload = function () { if (done) done(); };
@@ -5885,7 +5885,8 @@ var LC_WIDGET_BUILD = 312;
         var hasBubbles = !messagesNeedHistoryReload();
 
         // WS-only: block ALL visitor-poll except empty-transcript one-shot seed.
-        if (blockHttpMessageSync() || (isVisitorWsLive() && !window.__lcForcePollOnce)) {
+        if (!window.__lcResumeCatchupOnce
+            && (blockHttpMessageSync() || (isVisitorWsLive() && !window.__lcForcePollOnce))) {
             if (!(isHistoryLoad && !hasBubbles)) {
                 if (typeof done === 'function') done();
                 return;
@@ -7009,6 +7010,19 @@ var LC_WIDGET_BUILD = 312;
             stopWsSafetyCatchup();
             startSafetySyncWhileDisconnected();
             startLiveMessageSync();
+        });
+        // Socket back after a long gap or a server restart: replies may be older than
+        // anything the server still holds. One HTTP gap-fill, even in WS-only mode.
+        client.on('resumed', function (info) {
+            if (!info || !conversationId) return;
+            if (!info.epochChanged && (info.downMs || 0) < 30000) return;
+            window.__lcResumeCatchupOnce = true;
+            try {
+                syncCursorFromDom();
+                pollMessages(false);
+            } finally {
+                window.__lcResumeCatchupOnce = false;
+            }
         });
         client.on('message.reaction', function (payload) {
             if (!sameConversation(payload && payload.conversation_id)) return;

@@ -12,6 +12,19 @@
             startSafetySyncWhileDisconnected();
             startLiveMessageSync();
         });
+        // Socket back after a long gap or a server restart: replies may be older than
+        // anything the server still holds. One HTTP gap-fill, even in WS-only mode.
+        client.on('resumed', function (info) {
+            if (!info || !conversationId) return;
+            if (!info.epochChanged && (info.downMs || 0) < 30000) return;
+            window.__lcResumeCatchupOnce = true;
+            try {
+                syncCursorFromDom();
+                pollMessages(false);
+            } finally {
+                window.__lcResumeCatchupOnce = false;
+            }
+        });
         client.on('message.reaction', function (payload) {
             if (!sameConversation(payload && payload.conversation_id)) return;
             paintWidgetReactions(payload && payload.message_id, payload && payload.reactions);

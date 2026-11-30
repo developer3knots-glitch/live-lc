@@ -46,7 +46,66 @@ function ackKey(uid, messageId) {
   return String(uid || '') + '#' + String(messageId || '');
 }
 
+function rememberVisitorUnacked(uid, messageId, raw) {
+  uid = String(uid || '');
+  messageId = String(messageId || '');
+  if (!uid || !messageId || !raw) return;
+  let byId = visitorUnacked.get(uid);
+  if (!byId) {
+    byId = new Map();
+    visitorUnacked.set(uid, byId);
+  }
+  const prev = byId.get(messageId);
+  if (prev) {
+    prev.raw = raw;
+    return;
+  }
+  byId.set(messageId, { raw: raw, at: Date.now(), resends: 0 });
+  while (byId.size > VISITOR_UNACKED_MAX) byId.delete(byId.keys().next().value);
+}
+
+function forgetVisitorUnacked(uid, messageId) {
+  uid = String(uid || '');
+  const byId = visitorUnacked.get(uid);
+  if (!byId) return;
+  byId.delete(String(messageId || ''));
+  if (!byId.size) visitorUnacked.delete(uid);
+}
+
+/** New visitor socket: re-send every reply this visitor has not acked yet, oldest first. */
+function resendVisitorUnacked(ws) {
+  const uid = String((ws && ws._lcClaims && ws._lcClaims.visitor_uid) || '');
+  const byId = uid ? visitorUnacked.get(uid) : null;
+  if (!byId || !ws || ws.readyState !== 1) return 0;
+  const now = Date.now();
+  let n = 0;
+  byId.forEach(function (entry, mid) {
+    if ((now - entry.at) > VISITOR_UNACKED_TTL_MS || entry.resends >= VISITOR_UNACKED_MAX_RESENDS) {
+      byId.delete(mid);
+      return;
+    }
+    try {
+      ws.send(entry.raw);
+      entry.resends += 1;
+      n += 1;
+    } catch (eS) { /* ignore */ }
+  });
+  if (!byId.size) visitorUnacked.delete(uid);
+  return n;
+}
+
+function pruneVisitorUnacked() {
+  const now = Date.now();
+  visitorUnacked.forEach(function (byId, uid) {
+    byId.forEach(function (entry, mid) {
+      if ((now - entry.at) > VISITOR_UNACKED_TTL_MS) byId.delete(mid);
+    });
+    if (!byId.size) visitorUnacked.delete(uid);
+  });
+}
+
 function clearVisitorMsgAck(uid, messageId) {
+  forgetVisitorUnacked(uid, messageId);
   const key = ackKey(uid, messageId);
   const entry = visitorMsgAcks.get(key);
   if (!entry) return;
@@ -145,7 +204,10 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
   if (event === 'message.new' || closePayload) {
     // Ack timer retransmits if the widget never confirms; the heartbeat kills dead pipes.
     const mid = (data && data.message && data.message.id) || (data && data.message_id) || 0;
-    if (event === 'message.new' && mid) armVisitorMsgAck(uid, mid, raw);
+    if (event === 'message.new' && mid) {
+      rememberVisitorUnacked(uid, mid, raw);
+      armVisitorMsgAck(uid, mid, raw);
+    }
     // No live socket got it: hold until the visitor reconnects (flushed on auth/pong).
     if (!reached) {
       queueVisitorPending(uid, raw);
@@ -154,7 +216,7 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
         const remain = list.filter(function (item) { return item !== raw; });
         if (remain.length) visitorPending.set(uid, remain);
         else visitorPending.delete(uid);
-      }, 120000);
+      }, RECENT_TTL_MS);
     }
   }
   return n;

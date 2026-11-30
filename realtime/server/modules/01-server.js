@@ -84,7 +84,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 45;
+const REALTIME_BUILD = 46;
 
 function envInt(name, fallback) {
   const n = parseInt(process.env[name] || '', 10);
@@ -99,6 +99,17 @@ const HEARTBEAT_MAX_MISSED = envInt('LC_HEARTBEAT_MAX_MISSED', 2);
 const VISITOR_FRESH_MS = envInt('LC_VISITOR_FRESH_MS', 60000);
 /** Unacked message.new is re-sent on ping/refresh only after this long without an ack. */
 const VISITOR_UNACKED_RESEND_MS = envInt('LC_VISITOR_UNACKED_RESEND_MS', 3000);
+/**
+ * Every message.new stays here until the widget acks the paint, and is re-sent on
+ * each new visitor socket. Covers phones that slept past the replay window and
+ * sends into a socket that still looked alive. Bounded per visitor.
+ */
+const VISITOR_UNACKED_TTL_MS = envInt('LC_VISITOR_UNACKED_TTL_MS', 30 * 60 * 1000);
+const VISITOR_UNACKED_MAX = 100;
+/** A frame the widget keeps refusing to ack (filtered line) stops being re-sent. */
+const VISITOR_UNACKED_MAX_RESENDS = 8;
+/** @type {Map<string, Map<string, {raw:string, at:number, resends:number}>>} uid → message id → frame */
+const visitorUnacked = new Map();
 
 /** Keep-alive pools for Node → PHP bridge calls (no TLS handshake per message). */
 const phpHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16, timeout: 15000 });
