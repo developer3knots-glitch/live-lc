@@ -1,0 +1,188 @@
+'use strict';
+
+/**
+ * Admin chats.php presence logic, loaded from assets/js/admin-chat in a sandbox.
+ * The inbox row badge and the header bar must always agree, survive a skewed
+ * admin PC clock, and give the same answer whatever order a page refresh
+ * receives the DB list and the WebSocket replay in.
+ */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ADMIN = path.join(__dirname, '..', '..', '..', 'assets', 'js', 'admin-chat');
+const FILES = [
+  'presence/normalize-parts/01-normalize.js',
+  'presence/normalize-parts/02-normalize.js',
+  'presence/inbox.js',
+  'presence/badge.js',
+  'realtime/bind-presence.js',
+];
+const SOURCE = FILES.map(function (f) { return fs.readFileSync(path.join(ADMIN, f), 'utf8'); }).join('\n');
+const MIN = 60 * 1000;
+
+function makeDesk(opts) {
+  opts = opts || {};
+  const els = {
+    'lc-visitor-presence-bar': { hidden: true, className: '' },
+    'lc-visitor-presence-text': { textContent: '' },
+  };
+  const handlers = {};
+  const ctx = {
+    console: console,
+    window: { LCNotifyLeft: function () {} },
+    document: { getElementById: function (id) { return els[id] || null; }, createElement: function () { return {}; } },
+    __hostNow: function () { return Date.now(); },
+    __adminSkew: opts.adminSkew || 0,
+    realtimeClient: {
+      on: function (evt, fn) { handlers[evt] = fn; },
+      isConnected: function () { return true; },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext([
+    'Date.now = function () { return __hostNow() + __adminSkew; };',
+    'var lastConversations = []; var selectedId = 0; var listEl = null; var messagesEl = null;',
+    'var currentTab = "all"; var replyInput = null; var currentIpBlocked = false;',
+    'var lastPresenceStatusKey = ""; var agentSawWidgetOpen = null;',
+    'function setText() {} function formatTimeOnSite() { return ""; } function esc(s) { return String(s); }',
+    'function inboxRowMayPurge() { return false; } function paintConversationList() {} function filterConversations(r) { return r; }',
+    'function conversationRowStatus() { return "active"; } function syncOpenAssignBar() {} function setReopenBarVisible() {}',
+    'function setUnassignedMode() {} function visitorIsBrowsing() { return true; } function playNotifyEvent() {}',
+    'function scrollMessagesToBottom() {}',
+    SOURCE,
+    'bindAgentRtPresence(realtimeClient);',
+  ].join('\n'), ctx, { filename: 'admin-chat-presence.js' });
+
+  const desk = {
+    ctx: ctx,
+    /** What chats.php does when the inbox HTTP list lands (inbox/load.js). */
+    loadList: function (rows) {
+      const previous = ctx.lastConversations;
+      ctx.lastConversations = rows.map(function (r) { return Object.assign({}, r); });
+      ctx.lastConversations = ctx.mergeFresherVisitorPresence(ctx.lastConversations, previous);
+    },
+    /** What actions/open.js does when the agent clicks the chat. */
+    open: function (cid) {
+      ctx.selectedId = cid;
+      const seed = ctx.wsPresenceByCid[cid] ? ctx.normalizeVisitorPresence(ctx.wsPresenceByCid[cid]) : null;
+      ctx.setVisitorPresenceBadge(null, { force: true });
+      vm.runInContext('livePresenceTs = 0; livePresenceSource = ""; lastPresenceStatusKey = ""; agentSawWidgetOpen = null;', ctx);
+      if (seed) ctx.setVisitorPresenceBadge(seed, { source: 'ws', force: true });
+      const row = ctx.lastConversations.find(function (r) { return r.id === cid; });
+      if (row) ctx.applyPolledVisitorPresence(row);
+    },
+    ws: function (cid, presence) {
+      handlers['visitor.presence']({ conversation_id: cid, visitor_presence: presence });
+    },
+    listStatus: function (cid) {
+      const row = ctx.lastConversations.find(function (r) { return r.id === cid; });
+      const p = row && ctx.normalizeVisitorPresence(row.visitor_presence);
+      return p ? p.status : '';
+    },
+    headerStatus: function () {
+      const m = /is-(\w+)/.exec(els['lc-visitor-presence-bar'].className);
+      return m ? m[1] : '';
+    },
+  };
+  return desk;
+}
+
+function row(cid, presence) {
+  return { id: cid, status: 'active', visitor_presence: presence, visitor_left_site_at: presence.status === 'left' ? '2026-12-01 00:00:00' : null };
+}
+
+const active = function (ts) { return { status: 'active', widget_open: true, page_visible: true, presence_ts: ts }; };
+const minimized = function (ts) { return { status: 'minimized', widget_open: false, page_visible: true, presence_ts: ts }; };
+const left = function (ts) { return { status: 'left', widget_open: false, page_visible: false, left_site: true, presence_ts: ts }; };
+
+function assertBoth(desk, cid, want, label) {
+  assert.equal(desk.listStatus(cid), want, label + ': inbox row');
+  assert.equal(desk.headerStatus(), want, label + ': header bar');
+}
+
+for (const skew of [0, 2 * MIN, -2 * MIN]) {
+  test('admin clock ' + (skew / MIN) + ' min: visitor sends a message, then leaves → Left everywhere', function () {
+    const desk = makeDesk({ adminSkew: skew });
+    const cid = 501;
+    const v0 = Date.now();
+    desk.loadList([row(cid, active(v0))]);
+    desk.open(cid);
+    desk.ws(cid, active(v0 + 100));
+    desk.ctx.noteVisitorMessaging(cid);
+    desk.ws(cid, left(v0 + 5000));
+    assertBoth(desk, cid, 'left', 'after Left');
+  });
+
+  test('admin clock ' + (skew / MIN) + ' min: minimize transcript line, then leaves → Left everywhere', function () {
+    const desk = makeDesk({ adminSkew: skew });
+    const cid = 502;
+    const v0 = Date.now();
+    desk.loadList([row(cid, active(v0))]);
+    desk.open(cid);
+    desk.ws(cid, minimized(v0 + 100));
+    desk.ctx.syncBadgeFromPresenceLog('Visitor minimized the chat (still on website)', cid);
+    desk.ws(cid, left(v0 + 5000));
+    assertBoth(desk, cid, 'left', 'after Left');
+  });
+}
+
+test('refresh, WS replay first then DB list still says on-site → Left in list and header', function () {
+  const desk = makeDesk();
+  const cid = 503;
+  const t = Date.now();
+  desk.ws(cid, left(t));
+  desk.loadList([row(cid, active(t - 2000))]);
+  desk.open(cid);
+  assertBoth(desk, cid, 'left', 'replay then list');
+});
+
+test('refresh, WS replay first then DB list, chat not opened → inbox row says Left', function () {
+  const desk = makeDesk();
+  const cid = 510;
+  const t = Date.now();
+  desk.ws(cid, left(t));
+  desk.loadList([row(cid, minimized(t - 2000))]);
+  assert.equal(desk.listStatus(cid), 'left');
+});
+
+test('refresh, DB list first then WS replay Left → Left in list and header', function () {
+  const desk = makeDesk();
+  const cid = 504;
+  const t = Date.now();
+  desk.loadList([row(cid, active(t - 2000))]);
+  desk.open(cid);
+  desk.ws(cid, left(t));
+  assertBoth(desk, cid, 'left', 'list then replay');
+});
+
+test('refresh after the visitor really came back → Active in list and header', function () {
+  const desk = makeDesk();
+  const cid = 505;
+  const t = Date.now();
+  desk.ws(cid, left(t));
+  desk.loadList([row(cid, active(t + 3000))]);
+  desk.open(cid);
+  desk.ws(cid, active(t + 3000));
+  assertBoth(desk, cid, 'active', 'returned');
+});
+
+test('20 refreshes with random arrival order always agree', function () {
+  const t = Date.now();
+  const outcomes = new Set();
+  for (let i = 0; i < 20; i++) {
+    const desk = makeDesk({ adminSkew: (i % 3 - 1) * MIN });
+    const cid = 600 + i;
+    const steps = [
+      function () { desk.loadList([row(cid, minimized(t - 1500))]); },
+      function () { desk.ws(cid, left(t)); },
+    ];
+    if (i % 2) steps.reverse();
+    steps.forEach(function (s) { s(); });
+    desk.open(cid);
+    outcomes.add(desk.listStatus(cid) + '/' + desk.headerStatus());
+  }
+  assert.deepEqual(Array.from(outcomes), ['left/left']);
+});

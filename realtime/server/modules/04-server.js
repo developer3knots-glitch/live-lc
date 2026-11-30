@@ -404,7 +404,7 @@ function scheduleVisitorSocketGoneLeft(ws) {
       page_visible: false,
       left_site: true,
       left_reason: 'socket_gone',
-      presence_ts: Date.now(),
+      presence_ts: visitorClockNow(uid, lastVisitorPresenceTs(cid)),
     };
     if (lastStatus) presence.from_status = lastStatus;
     const channels = ['conv:' + cid, 'staff:conv:' + cid];

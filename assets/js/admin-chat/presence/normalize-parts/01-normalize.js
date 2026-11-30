@@ -116,8 +116,15 @@
         } else {
             return;
         }
-        var floor = Date.now();
-        if (livePresenceTs >= floor) floor = livePresenceTs + 1;
+        // presence_ts is the visitor's clock; this PC's Date.now() would outrank their real Left.
+        var floor = selectedId === cid ? livePresenceTs : 0;
+        for (var i = 0; i < (lastConversations || []).length; i++) {
+            if ((parseInt(lastConversations[i].id, 10) || 0) !== cid) continue;
+            var rowTs = presenceStamp(lastConversations[i].visitor_presence);
+            if (rowTs > floor) floor = rowTs;
+            break;
+        }
+        floor += 1;
         var presence = {
             status: status,
             label: label,

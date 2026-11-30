@@ -39,6 +39,8 @@
       zombieTerminated: rtStats.zombieTerminated,
       lastZombieAt: rtStats.lastZombieAt || null,
       socketGoneLeft: rtStats.socketGoneLeft,
+      presenceDropped: rtStats.presenceDropped,
+      presenceTracked: visitorPresenceByCid.size,
       socketErrors: rtStats.socketErrors || 0,
       slowMaxMs: rtStats.slowMax,
       ackLatencyMs: {

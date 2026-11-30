@@ -84,7 +84,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 44;
+const REALTIME_BUILD = 45;
 
 function envInt(name, fallback) {
   const n = parseInt(process.env[name] || '', 10);
@@ -114,6 +114,7 @@ const rtStats = {
   zombieTerminated: 0,
   lastZombieAt: 0,
   socketGoneLeft: 0,
+  presenceDropped: 0,
   ackSamples: [],
   slowMax: {},
 };
@@ -147,6 +148,30 @@ function noteVisitorCid(uid, cid, ws) {
   if (!uid || cid < 1) return;
   visitorLatestCid.set(uid, cid);
   if (ws) ws._lcLatestCid = cid;
+}
+/**
+ * visitor_uid → { lastTs, offset } in the visitor's browser clock. Desks and PHP
+ * order presence by that clock, so a server-made Left must be stamped in it too.
+ */
+const visitorClock = new Map();
+function noteVisitorClock(uid, presenceTs) {
+  uid = String(uid || '');
+  presenceTs = parseInt(presenceTs, 10) || 0;
+  if (!uid || presenceTs < 1) return;
+  const prev = visitorClock.get(uid);
+  visitorClock.set(uid, {
+    lastTs: prev ? Math.max(prev.lastTs, presenceTs) : presenceTs,
+    offset: presenceTs - Date.now(),
+  });
+}
+/** "Now" in this visitor's clock, never at or before anything they already sent. */
+function visitorClockNow(uid, floorTs) {
+  const c = visitorClock.get(String(uid || ''));
+  let ts = Date.now() + (c ? c.offset : 0);
+  if (c && ts <= c.lastTs) ts = c.lastTs + 1;
+  floorTs = parseInt(floorTs, 10) || 0;
+  if (ts <= floorTs) ts = floorTs + 1;
+  return ts;
 }
 function visitorSocketCid(ws) {
   if (!ws) return 0;

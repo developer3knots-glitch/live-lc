@@ -95,8 +95,9 @@ function replayMessageNew(ws, channel) {
 
 function publishMany(channels, event, data) {
   data = slimEventData(event, data || {});
-  if (event === 'visitor.presence') {
-    try { rememberVisitorPresence(channels, data); } catch (eMemPres) { /* ignore */ }
+  if (event === 'visitor.presence' && !acceptVisitorPresence(channels, data)) {
+    rtStats.presenceDropped += 1;
+    return 0;
   }
   const payload = JSON.stringify({
     type: 'event',

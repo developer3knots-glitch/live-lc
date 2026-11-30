@@ -132,6 +132,7 @@
         // Slim + fan out presence FIRST — never block desk ticks behind message replay.
         const presence = slimPresenceFields(data.visitor_presence || data) || {};
         const statusNow = String((presence && presence.status) || '').toLowerCase();
+        noteVisitorClock(claims.visitor_uid, presence.presence_ts);
         if (statusNow) {
           ws._lcLastPresenceStatus = statusNow;
           ws._lcLastPresencePayload = { conversation_id: cid, visitor_presence: presence };
@@ -226,6 +227,11 @@ setInterval(function () {
       if (!visitorSocketsByUid.has(uid) && !visitorSocketGoneLeftTimers.has(uid)) visitorLatestCid.delete(uid);
     });
   }
+  if (slice === 0 && visitorClock.size > 0) {
+    visitorClock.forEach(function (_c, uid) {
+      if (!visitorSocketsByUid.has(uid) && !visitorSocketGoneLeftTimers.has(uid)) visitorClock.delete(uid);
+    });
+  }
   noteSlow('heartbeatSweep', Date.now() - t0);
 }, Math.max(10, Math.round(HEARTBEAT_MS / SWEEP_SLICES)));
 
@@ -233,6 +239,7 @@ setInterval(function () {
 setInterval(function () {
   loopDelay.reset();
   rtStats.slowMax = {};
+  prunePresenceStore();
 }, 60000);
 
 const httpServer = http.createServer(requestHandler);

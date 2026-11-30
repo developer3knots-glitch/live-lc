@@ -85,7 +85,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 44;
+const REALTIME_BUILD = 45;
 
 function envInt(name, fallback) {
   const n = parseInt(process.env[name] || '', 10);
@@ -115,6 +115,7 @@ const rtStats = {
   zombieTerminated: 0,
   lastZombieAt: 0,
   socketGoneLeft: 0,
+  presenceDropped: 0,
   ackSamples: [],
   slowMax: {},
 };
@@ -148,6 +149,30 @@ function noteVisitorCid(uid, cid, ws) {
   if (!uid || cid < 1) return;
   visitorLatestCid.set(uid, cid);
   if (ws) ws._lcLatestCid = cid;
+}
+/**
+ * visitor_uid → { lastTs, offset } in the visitor's browser clock. Desks and PHP
+ * order presence by that clock, so a server-made Left must be stamped in it too.
+ */
+const visitorClock = new Map();
+function noteVisitorClock(uid, presenceTs) {
+  uid = String(uid || '');
+  presenceTs = parseInt(presenceTs, 10) || 0;
+  if (!uid || presenceTs < 1) return;
+  const prev = visitorClock.get(uid);
+  visitorClock.set(uid, {
+    lastTs: prev ? Math.max(prev.lastTs, presenceTs) : presenceTs,
+    offset: presenceTs - Date.now(),
+  });
+}
+/** "Now" in this visitor's clock, never at or before anything they already sent. */
+function visitorClockNow(uid, floorTs) {
+  const c = visitorClock.get(String(uid || ''));
+  let ts = Date.now() + (c ? c.offset : 0);
+  if (c && ts <= c.lastTs) ts = c.lastTs + 1;
+  floorTs = parseInt(floorTs, 10) || 0;
+  if (ts <= floorTs) ts = floorTs + 1;
+  return ts;
 }
 function visitorSocketCid(ws) {
   if (!ws) return 0;
@@ -1115,7 +1140,7 @@ function scheduleVisitorSocketGoneLeft(ws) {
       page_visible: false,
       left_site: true,
       left_reason: 'socket_gone',
-      presence_ts: Date.now(),
+      presence_ts: visitorClockNow(uid, lastVisitorPresenceTs(cid)),
     };
     if (lastStatus) presence.from_status = lastStatus;
     const channels = ['conv:' + cid, 'staff:conv:' + cid];
@@ -1232,8 +1257,9 @@ function replayMessageNew(ws, channel) {
 
 function publishMany(channels, event, data) {
   data = slimEventData(event, data || {});
-  if (event === 'visitor.presence') {
-    try { rememberVisitorPresence(channels, data); } catch (eMemPres) { /* ignore */ }
+  if (event === 'visitor.presence' && !acceptVisitorPresence(channels, data)) {
+    rtStats.presenceDropped += 1;
+    return 0;
   }
   const payload = JSON.stringify({
     type: 'event',
@@ -1322,103 +1348,156 @@ function readJson(req) {
   });
 }
 
-/* realtime/server/modules/05b-presence-cache.js — last visitor.presence catch-up */
-/** Last visitor.presence per staff room — replay when supervisor/agent joins late. */
-const recentVisitorPresence = new Map(); // channel → { raw, ts }
-const PRESENCE_REPLAY_TTL_MS = 300000;
+/* realtime/server/modules/05b-presence-cache.js — ordered visitor presence per conversation */
+/**
+ * One presence record per conversation, ordered by presence_ts (the visitor's
+ * browser clock — PHP stores the same clock in visitors.presence_ts). Every room
+ * (staff:conv, conv, brand inbox, agent) replays this one record, so a refreshing
+ * desk can never get Left from one room and Minimized from another.
+ */
+const visitorPresenceByCid = new Map(); // cid → { presence, ts, at, rooms:Set }
+const presenceCidsByRoom = new Map(); // room → Set<cid>
+const PRESENCE_REPLAY_TTL_MS = envInt('LC_PRESENCE_REPLAY_TTL_MS', 30 * 60 * 1000);
+/** A frame this much older than the record is a corrected browser clock, not a late frame. */
+const PRESENCE_CLOCK_RESET_MS = 10 * 60 * 1000;
+const PRESENCE_ROOM_REPLAY_MAX = 500;
 
-function presenceReplayKeys(channels, data) {
-  const keys = [];
-  const cid = parseInt(data && data.conversation_id, 10) || 0;
-  if (cid > 0) {
-    keys.push('conv:' + cid);
-    keys.push('staff:conv:' + cid);
-  }
-  (channels || []).forEach(function (ch) {
-    const name = String(ch || '');
-    if (
-      /^conv:\d+$/.test(name)
-      || /^staff:conv:\d+$/.test(name)
-      || /^agent:\d+$/.test(name)
-      || /^brand:\d+:inbox$/.test(name)
-    ) {
-      if (keys.indexOf(name) === -1) keys.push(name);
-    }
-  });
-  return keys;
+function isPresenceRoom(name) {
+  return /^conv:\d+$/.test(name)
+    || /^staff:conv:\d+$/.test(name)
+    || /^agent:\d+$/.test(name)
+    || /^brand:\d+:inbox$/.test(name);
 }
 
-function rememberVisitorPresence(channels, data) {
+function presenceRecordFresh(rec, now) {
+  return !!rec && (now - rec.at) <= PRESENCE_REPLAY_TTL_MS;
+}
+
+/**
+ * Store the frame if it is not older than what desks already have.
+ * @returns {boolean} false → stale or duplicate; caller must not fan it out.
+ */
+function acceptVisitorPresence(channels, data) {
   data = data || {};
   const presence = data.visitor_presence || null;
-  if (!presence || typeof presence !== 'object') return;
-  if (!String(presence.status || '').toLowerCase()) return;
+  if (!presence || typeof presence !== 'object') return true;
+  const status = String(presence.status || '').toLowerCase();
+  if (!status) return true;
   const cid = parseInt(data.conversation_id, 10) || 0;
-  if (cid < 1) return;
-  const body = { conversation_id: cid, visitor_presence: presence };
-  const ts = Date.now();
-  presenceReplayKeys(channels, body).forEach(function (key) {
-    recentVisitorPresence.set(key, {
-      raw: JSON.stringify({
-        type: 'event',
-        channel: key,
-        event: 'visitor.presence',
-        data: body,
-      }),
-      ts: ts,
+  if (cid < 1) return true;
+  const now = Date.now();
+  const ts = parseInt(presence.presence_ts, 10) || 0;
+  const prev = visitorPresenceByCid.get(cid);
+  if (presenceRecordFresh(prev, now) && ts > 0 && prev.ts > 0) {
+    if (ts < prev.ts && (prev.ts - ts) < PRESENCE_CLOCK_RESET_MS) return false;
+    if (ts === prev.ts
+      && status === prev.presence.status
+      && !!presence.widget_open === !!prev.presence.widget_open
+      && !!presence.page_visible === !!prev.presence.page_visible) {
+      return false;
+    }
+  }
+  const rooms = (prev && prev.rooms) || new Set();
+  rooms.add('conv:' + cid);
+  rooms.add('staff:conv:' + cid);
+  (channels || []).forEach(function (ch) {
+    const name = String(ch || '');
+    if (isPresenceRoom(name)) rooms.add(name);
+  });
+  rooms.forEach(function (room) {
+    let set = presenceCidsByRoom.get(room);
+    if (!set) {
+      set = new Set();
+      presenceCidsByRoom.set(room, set);
+    }
+    set.add(cid);
+  });
+  visitorPresenceByCid.set(cid, {
+    presence: presence,
+    ts: ts > 0 ? ts : ((prev && prev.ts) || 0),
+    at: now,
+    rooms: rooms,
+  });
+  return true;
+}
+
+/** Newest presence_ts the desk has for this conversation (visitor clock), or 0. */
+function lastVisitorPresenceTs(cid) {
+  const rec = visitorPresenceByCid.get(parseInt(cid, 10) || 0);
+  return rec ? rec.ts : 0;
+}
+
+function prunePresenceStore() {
+  const now = Date.now();
+  visitorPresenceByCid.forEach(function (rec, cid) {
+    if (presenceRecordFresh(rec, now)) return;
+    rec.rooms.forEach(function (room) {
+      const set = presenceCidsByRoom.get(room);
+      if (!set) return;
+      set.delete(cid);
+      if (!set.size) presenceCidsByRoom.delete(room);
     });
+    visitorPresenceByCid.delete(cid);
   });
 }
 
+/** Newest status a live visitor tab reported for this chat (record expired / server restarted). */
 function liveVisitorPresenceForCid(cid) {
   cid = parseInt(cid, 10) || 0;
   if (cid < 1 || typeof visitorSockets === 'undefined') return null;
   let best = null;
-  visitorSockets.forEach(function (sock) {
-    if (!sock || sock.readyState !== 1) return;
+  let bestTs = -1;
+  allSockets.forEach(function (sock) {
+    if (!sock || sock.readyState !== 1 || !sock._lcLastPresencePayload) return;
     if (visitorSocketCid(sock) !== cid) return;
     const payload = sock._lcLastPresencePayload;
-    if (payload && payload.visitor_presence) best = payload;
+    const ts = parseInt(payload.visitor_presence && payload.visitor_presence.presence_ts, 10) || 0;
+    if (ts > bestTs) {
+      best = payload;
+      bestTs = ts;
+    }
   });
   return best;
 }
 
+function presenceReplayFrame(room, data) {
+  return JSON.stringify({ type: 'event', channel: room, event: 'visitor.presence', data: data });
+}
+
 function replayVisitorPresence(ws, channel) {
-  const key = String(channel || '');
-  if (!ws || ws.readyState !== 1) return 0;
-  if (
-    !/^conv:\d+$/.test(key)
-    && !/^staff:conv:\d+$/.test(key)
-    && !/^agent:\d+$/.test(key)
-    && !/^brand:\d+:inbox$/.test(key)
-  ) {
-    return 0;
-  }
-  let item = recentVisitorPresence.get(key);
-  if (!item || (Date.now() - (item.ts || 0)) > PRESENCE_REPLAY_TTL_MS) {
-    const m = /^(?:staff:)?conv:(\d+)$/.exec(key);
-    const live = m ? liveVisitorPresenceForCid(m[1]) : null;
-    if (live) {
-      item = {
-        raw: JSON.stringify({
-          type: 'event',
-          channel: key,
-          event: 'visitor.presence',
-          data: live,
-        }),
-        ts: Date.now(),
-      };
+  const room = String(channel || '');
+  if (!ws || ws.readyState !== 1 || !isPresenceRoom(room)) return 0;
+  const now = Date.now();
+  const frames = [];
+  const conv = /^(?:staff:)?conv:(\d+)$/.exec(room);
+  if (conv) {
+    const cid = parseInt(conv[1], 10);
+    const rec = visitorPresenceByCid.get(cid);
+    if (presenceRecordFresh(rec, now)) {
+      frames.push(presenceReplayFrame(room, { conversation_id: cid, visitor_presence: rec.presence }));
     } else {
-      item = null;
+      const live = liveVisitorPresenceForCid(cid);
+      if (live) frames.push(presenceReplayFrame(room, live));
+    }
+  } else {
+    const cids = presenceCidsByRoom.get(room);
+    if (cids) {
+      cids.forEach(function (cid) {
+        if (frames.length >= PRESENCE_ROOM_REPLAY_MAX) return;
+        const rec = visitorPresenceByCid.get(cid);
+        if (!presenceRecordFresh(rec, now)) return;
+        frames.push(presenceReplayFrame(room, { conversation_id: cid, visitor_presence: rec.presence }));
+      });
     }
   }
-  if (!item) return 0;
-  try {
-    ws.send(item.raw);
-    return 1;
-  } catch (eReplay) {
-    return 0;
-  }
+  let n = 0;
+  frames.forEach(function (raw) {
+    try {
+      ws.send(raw);
+      n += 1;
+    } catch (eReplay) { /* ignore */ }
+  });
+  return n;
 }
 
 /** Ask the live visitor to re-emit current Active/Tab/Minimized (WS-only). */
@@ -1677,6 +1756,8 @@ const requestHandler = async function (req, res) {
       zombieTerminated: rtStats.zombieTerminated,
       lastZombieAt: rtStats.lastZombieAt || null,
       socketGoneLeft: rtStats.socketGoneLeft,
+      presenceDropped: rtStats.presenceDropped,
+      presenceTracked: visitorPresenceByCid.size,
       socketErrors: rtStats.socketErrors || 0,
       slowMaxMs: rtStats.slowMax,
       ackLatencyMs: {
@@ -2026,6 +2107,7 @@ function wireWebSocket(server) {
         // Slim + fan out presence FIRST — never block desk ticks behind message replay.
         const presence = slimPresenceFields(data.visitor_presence || data) || {};
         const statusNow = String((presence && presence.status) || '').toLowerCase();
+        noteVisitorClock(claims.visitor_uid, presence.presence_ts);
         if (statusNow) {
           ws._lcLastPresenceStatus = statusNow;
           ws._lcLastPresencePayload = { conversation_id: cid, visitor_presence: presence };
@@ -2120,6 +2202,11 @@ setInterval(function () {
       if (!visitorSocketsByUid.has(uid) && !visitorSocketGoneLeftTimers.has(uid)) visitorLatestCid.delete(uid);
     });
   }
+  if (slice === 0 && visitorClock.size > 0) {
+    visitorClock.forEach(function (_c, uid) {
+      if (!visitorSocketsByUid.has(uid) && !visitorSocketGoneLeftTimers.has(uid)) visitorClock.delete(uid);
+    });
+  }
   noteSlow('heartbeatSweep', Date.now() - t0);
 }, Math.max(10, Math.round(HEARTBEAT_MS / SWEEP_SLICES)));
 
@@ -2127,6 +2214,7 @@ setInterval(function () {
 setInterval(function () {
   loopDelay.reset();
   rtStats.slowMax = {};
+  prunePresenceStore();
 }, 60000);
 
 const httpServer = http.createServer(requestHandler);

@@ -1,20 +1,43 @@
 'use strict';
 
 /**
- * Load / soak test against an isolated local server (never live).
+ * Load / soak test. Default: an isolated local server.
  *
  *   cd realtime/server
  *   npm run load                                   # defaults below
  *   $env:VISITORS=5000; $env:DURATION_S=120; npm run load   (PowerShell)
+ *
+ * LC_LOAD_TARGET=https://host/lc-realtime runs against a running server using
+ * LC_REALTIME_SECRET (or .env). Brand/conversation ids sit far above real ones
+ * so no real admin sees them and PHP lookups 404 without writing.
  *
  * Measures: presence latency (visitor → supervisors), message latency
  * (publish → visitor), duplicates, delivery accuracy, zombie → Left accuracy,
  * server CPU / memory / event-loop lag. The load generator's own event-loop
  * lag is printed too — if it is high, latency numbers include client-side delay.
  */
-const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { monitorEventLoopDelay } = require('perf_hooks');
-const { sleep, percentile, startServer } = require('./helpers');
+const { sleep, percentile, startServer, remoteServer } = require('./helpers');
+
+const TARGET = String(process.env.LC_LOAD_TARGET || '').trim();
+const REMOTE = TARGET !== '';
+// Per-run ids on a remote target: the server replays recent conv messages and
+// presence on subscribe, so reusing ids would leak the previous run into this one.
+const RUN_SLOT = Math.floor(Date.now() / 1000) % 86400;
+const BRAND_BASE = REMOTE ? 1000000 + RUN_SLOT * 10 : 0;
+const CID_BASE = REMOTE ? 1000000000 + RUN_SLOT * 10000 : 100000;
+const AGENT_BASE = REMOTE ? 990000 : 1000;
+const MSG_BASE = REMOTE ? 1000000000 + RUN_SLOT * 10000 : 1;
+
+function remoteSecret() {
+  if (process.env.LC_REALTIME_SECRET) return process.env.LC_REALTIME_SECRET;
+  const envFile = path.join(__dirname, '..', '.env');
+  const line = fs.readFileSync(envFile, 'utf8').split(/\r?\n/).find(function (l) { return /^\s*LC_REALTIME_SECRET\s*=/.test(l); });
+  if (!line) throw new Error('LC_REALTIME_SECRET not set and not in .env');
+  return line.slice(line.indexOf('=') + 1).trim().replace(/^['"]|['"]$/g, '');
+}
 
 const VISITORS = parseInt(process.env.VISITORS || '2000', 10);
 const BRANDS = parseInt(process.env.BRANDS || '10', 10);
@@ -32,13 +55,17 @@ loaderLag.enable();
 function fmt(n) { return n === null || n === undefined ? '-' : (Math.round(n * 10) / 10); }
 
 async function main() {
-  const srv = await startServer({
-    LC_HEARTBEAT_MS: String(HEARTBEAT_MS),
-    LC_HEARTBEAT_MAX_MISSED: '2',
-    LC_SOCKET_GONE_LEFT_MS: String(LEFT_MS),
-    LC_SOCKET_GONE_LEFT_SOFT_MS: String(LEFT_MS * 2),
-  });
-  const pubAgent = new http.Agent({ keepAlive: true, maxSockets: 32 });
+  const srv = REMOTE
+    ? remoteServer(TARGET, TARGET.replace(/^http/, 'ws'), remoteSecret())
+    : await startServer({
+      LC_HEARTBEAT_MS: String(HEARTBEAT_MS),
+      LC_HEARTBEAT_MAX_MISSED: '2',
+      LC_SOCKET_GONE_LEFT_MS: String(LEFT_MS),
+      LC_SOCKET_GONE_LEFT_SOFT_MS: String(LEFT_MS * 2),
+    });
+  const baseline = await srv.http('GET', '/health?brief=1');
+  if (REMOTE) console.log('target ' + TARGET + ' build=' + baseline.build + ' existing sockets=' + baseline.sockets.total);
+  const pubErrors = { count: 0, last: '' };
   const sentTo = new Map();
   const deliveredIds = new Set();
 
@@ -62,7 +89,7 @@ async function main() {
   const supervisors = [];
   for (let b = 1; b <= BRANDS; b++) {
     for (let s = 0; s < SUPERVISORS_PER_BRAND; s++) {
-      supervisors.push(await srv.connect({ role: 'agent', agent_id: 1000 + b * 10 + s, channels: ['brand:' + b + ':inbox'] }, {
+      supervisors.push(await srv.connect({ role: 'agent', agent_id: AGENT_BASE + b * 100 + s, channels: ['brand:' + (BRAND_BASE + b) + ':inbox'] }, {
         keepFrames: false,
         onFrame: function (msg) {
           if (msg.event !== 'visitor.presence' || !msg.data || !msg.data.visitor_presence) return;
@@ -85,8 +112,8 @@ async function main() {
   for (let i = 0; i < VISITORS; i += BATCH) {
     const batch = [];
     for (let j = i; j < Math.min(VISITORS, i + BATCH); j++) {
-      const cid = 100000 + j;
-      const brand = (j % BRANDS) + 1;
+      const cid = CID_BASE + j;
+      const brand = BRAND_BASE + (j % BRANDS) + 1;
       const claims = srv.visitorClaims(cid, brand);
       const seen = new Map();
       batch.push(srv.connect(claims, {
@@ -95,6 +122,8 @@ async function main() {
           if (msg.event !== 'message.new') return;
           const m = msg.data && msg.data.message;
           if (!m || !m.id) return;
+          // A paused (half-open) socket drains its buffer on close; those are not live deliveries.
+          if (client.zombie) return;
           stats.msgFrames += 1;
           const n = (seen.get(m.id) || 0) + 1;
           seen.set(m.id, n);
@@ -121,25 +150,23 @@ async function main() {
     }, PRESENCE_EVERY_MS / 2 + Math.floor(Math.random() * PRESENCE_EVERY_MS) + (idx % 50));
   });
 
-  let msgId = 1;
+  let msgId = MSG_BASE;
+  let msgCarry = 0;
   const pubTimer = setInterval(function () {
-    for (let k = 0; k < Math.max(1, Math.round(MSG_RATE / 10)); k++) {
+    msgCarry += MSG_RATE / 10;
+    for (; msgCarry >= 1; msgCarry -= 1) {
       const v = visitors[Math.floor(Math.random() * visitors.length)];
       const id = msgId++;
       sentTo.set(id, v);
       stats.msgSent += 1;
       if (!v.zombie) stats.msgSentHealthy += 1;
-      const body = JSON.stringify({
+      srv.http('POST', '/publish', {
         channels: ['visitor:' + v.claims.visitor_uid, 'conv:' + v.cid],
         event: 'message.new',
         data: { conversation_id: v.cid, message: { id: id, sender_type: 'agent', message: 'load ' + id, sent_at: Date.now() } },
-      });
-      const req = http.request({
-        host: '127.0.0.1', port: srv.port, path: '/publish', method: 'POST', agent: pubAgent,
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-LC-Secret': srv.secret },
-      }, function (res) { res.resume(); });
-      req.on('error', function () {});
-      req.end(body);
+      }).then(function (r) {
+        if (!r || r.ok === false) { pubErrors.count += 1; pubErrors.last = JSON.stringify(r).slice(0, 120); }
+      }).catch(function (e) { pubErrors.count += 1; pubErrors.last = e.message; });
     }
   }, 100);
 
@@ -178,11 +205,21 @@ async function main() {
   const finalHealth = await srv.http('GET', '/health?brief=1').catch(function () { return stats.lastHealth; });
 
   const zombieCids = new Set(zombies.map(function (v) { return v.cid; }));
+  const byCid = new Map(visitors.map(function (v) { return [v.cid, v]; }));
   let zombieLeft = 0;
   let falseLeft = 0;
+  let droppedLeft = 0;
+  const leftDetail = [];
   stats.leftByCid.forEach(function (_n, cid) {
-    if (zombieCids.has(cid)) zombieLeft += 1;
-    else falseLeft += 1;
+    if (zombieCids.has(cid)) { zombieLeft += 1; return; }
+    const v = byCid.get(cid);
+    if (v && v.closedAt) {
+      droppedLeft += 1;
+      leftDetail.push('cid ' + cid + ' socket closed code=' + v.closeCode + ' at t=' + Math.round((v.closedAt - connectStarted) / 1000) + 's');
+    } else {
+      falseLeft += 1;
+      leftDetail.push('cid ' + cid + ' socket still open (false Left)');
+    }
   });
   const cpu = stats.health.map(function (h) { return h.cpuPct; }).filter(function (x) { return x !== null; });
   const rss = stats.health.map(function (h) { return h.rss; });
@@ -197,7 +234,9 @@ async function main() {
     + ' (' + fmt(stats.msgFirstDelivery / Math.max(1, stats.msgSentHealthy) * 100) + '% of healthy)');
   console.log('message latency ms    p50=' + fmt(percentile(stats.msgLat, 50)) + ' p95=' + fmt(percentile(stats.msgLat, 95)) + ' p99=' + fmt(percentile(stats.msgLat, 99)) + ' max=' + fmt(percentile(stats.msgLat, 100)));
   console.log('frames per message    ' + fmt(stats.msgFrames / Math.max(1, stats.msgFirstDelivery)) + ' (1.0 = no duplicates)');
-  console.log('half-open → Left      ' + zombieLeft + '/' + zombieCount + ' detected, false Left=' + falseLeft + ', server zombieTerminated=' + finalHealth.zombieTerminated);
+  console.log('half-open → Left      ' + zombieLeft + '/' + zombieCount + ' detected, false Left=' + falseLeft
+    + ', Left after real socket drop=' + droppedLeft + ', server zombieTerminated=' + finalHealth.zombieTerminated);
+  leftDetail.forEach(function (d) { console.log('                      ' + d); });
   console.log('server CPU %          avg=' + fmt(cpu.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, cpu.length)) + ' max=' + fmt(Math.max.apply(null, cpu.concat([0]))));
   console.log('server RSS MB         start=' + fmt(rss[0]) + ' end=' + fmt(rss[rss.length - 1]) + ' max=' + fmt(Math.max.apply(null, rss.concat([0]))));
   console.log('server loop lag p99   max=' + fmt(Math.max.apply(null, lag.concat([0]))) + 'ms');
@@ -212,9 +251,13 @@ async function main() {
   });
   console.log('never-dead visitors   ' + cleanDelivered + '/' + cleanSent + ' messages delivered (' + fmt(cleanDelivered / Math.max(1, cleanSent) * 100) + '%)');
   console.log('loader loop lag p99   ' + fmt(loaderLag.percentile(99) / 1e6) + 'ms (high = client-side numbers inflated)');
+  console.log('publish errors        ' + pubErrors.count + (pubErrors.last ? ' (last: ' + pubErrors.last + ')' : ''));
+  if (REMOTE) {
+    console.log('server sockets        before=' + baseline.sockets.total + ' during=' + finalHealth.sockets.total
+      + ' (includes real users) socketErrors=' + finalHealth.socketErrors);
+  }
 
   visitors.concat(supervisors).forEach(function (c) { try { c.ws.terminate(); } catch (e) { /* ignore */ } });
-  pubAgent.destroy();
   await srv.stop();
   process.exit(0);
 }

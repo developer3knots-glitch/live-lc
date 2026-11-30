@@ -5,6 +5,7 @@
  * stub PHP presence endpoint) and provides signed-token WebSocket clients.
  */
 const http = require('http');
+const https = require('https');
 const net = require('net');
 const path = require('path');
 const crypto = require('crypto');
@@ -103,76 +104,7 @@ async function startServer(timings) {
     throw new Error(e.message + '\n' + ctx.log);
   });
 
-  ctx.token = function (claims) {
-    const b64url = function (buf) {
-      return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    };
-    const body = b64url(JSON.stringify(Object.assign({ exp: Math.floor(Date.now() / 1000) + 3600 }, claims)));
-    const sig = crypto.createHmac('sha256', secret).update(body).digest('base64')
-      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return body + '.' + sig;
-  };
-
-  /** opts.autoPong=false → zombie that never answers pings. opts.onFrame(msg, client). */
-  ctx.connect = function (claims, opts) {
-    opts = opts || {};
-    return new Promise(function (resolve, reject) {
-      const ws = new WebSocket('ws://127.0.0.1:' + port, { autoPong: opts.autoPong !== false });
-      const client = { ws: ws, frames: [], closedAt: 0, closeCode: 0, claims: claims };
-      const keep = opts.keepFrames !== false;
-      ws.on('message', function (raw) {
-        let msg;
-        try { msg = JSON.parse(String(raw)); } catch (e) { return; }
-        msg.at = Date.now();
-        if (keep) client.frames.push(msg);
-        if (opts.onFrame) opts.onFrame(msg, client);
-        if (msg.type === 'auth.ok') resolve(client);
-        if (msg.type === 'auth.error') reject(new Error('auth failed'));
-      });
-      ws.on('close', function (code) { client.closedAt = Date.now(); client.closeCode = code; });
-      ws.on('error', function (e) { if (!client.closedAt && opts.rejectOnError) reject(e); });
-      ws.on('open', function () {
-        ws.send(JSON.stringify({ type: 'auth', token: ctx.token(claims) }));
-      });
-    });
-  };
-
-  ctx.visitorClaims = function (cid, brandId) {
-    ctx.uidSeq += 1;
-    const uid = 'test-v-' + process.pid + '-' + ctx.uidSeq;
-    return {
-      role: 'visitor',
-      visitor_uid: uid,
-      conversation_id: cid,
-      brand_id: brandId === undefined ? 1 : brandId,
-      channels: ['visitor:' + uid, 'conv:' + cid],
-    };
-  };
-
-  ctx.agentOn = async function (cid, opts) {
-    const agent = await ctx.connect({ role: 'agent', agent_id: 1, channels: ['agent:1'] }, opts);
-    agent.ws.send(JSON.stringify({ type: 'subscribe', channel: 'staff:conv:' + cid }));
-    await waitFor(function () {
-      return agent.frames.some(function (f) { return f.type === 'subscribed' && f.channel === 'staff:conv:' + cid; });
-    }, 3000, 'agent subscribe');
-    return agent;
-  };
-
-  ctx.sendPresence = function (client, cid, status, extra) {
-    client.ws.send(JSON.stringify({
-      type: 'client_event',
-      event: 'visitor.presence',
-      data: {
-        conversation_id: cid,
-        visitor_presence: Object.assign({
-          status: status,
-          widget_open: status === 'active',
-          page_visible: status !== 'away',
-          presence_ts: Date.now(),
-        }, extra || {}),
-      },
-    }));
-  };
+  attachClients(ctx, 'ws://127.0.0.1:' + port, 'test-v-' + process.pid + '-');
 
   ctx.http = function (method, urlPath, body) {
     return new Promise(function (resolve, reject) {
@@ -218,6 +150,120 @@ async function startServer(timings) {
   return ctx;
 }
 
+/**
+ * Talks to an already-running server (e.g. live). baseUrl is the HTTPS base that
+ * serves /health and /publish; wsUrl the matching WebSocket URL.
+ */
+function remoteServer(baseUrl, wsUrl, secret) {
+  const base = new URL(baseUrl.replace(/\/+$/, '') + '/');
+  const lib = base.protocol === 'https:' ? https : http;
+  const agent = new lib.Agent({ keepAlive: true, maxSockets: 16 });
+  const ctx = { secret: secret, uidSeq: 0, remote: true };
+  attachClients(ctx, wsUrl, 'loadtest-' + process.pid + '-');
+
+  ctx.http = function (method, urlPath, body) {
+    return new Promise(function (resolve, reject) {
+      const data = body ? JSON.stringify(body) : '';
+      const u = new URL(urlPath.replace(/^\//, ''), base);
+      const req = lib.request(u, {
+        method: method,
+        agent: agent,
+        timeout: 15000,
+        headers: Object.assign(
+          { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) },
+          method === 'POST' ? { 'X-LC-Secret': secret } : {}
+        ),
+      }, function (res) {
+        let raw = '';
+        res.on('data', function (c) { raw += c; });
+        res.on('end', function () {
+          try { resolve(JSON.parse(raw)); } catch (e) { reject(new Error('HTTP ' + res.statusCode)); }
+        });
+      });
+      req.on('timeout', function () { req.destroy(new Error('timeout')); });
+      req.on('error', reject);
+      if (data) req.write(data);
+      req.end();
+    });
+  };
+
+  ctx.stop = async function () { agent.destroy(); };
+  return ctx;
+}
+
+function attachClients(ctx, wsUrl, uidPrefix) {
+  ctx.token = function (claims) {
+    const b64url = function (buf) {
+      return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    const body = b64url(JSON.stringify(Object.assign({ exp: Math.floor(Date.now() / 1000) + 3600 }, claims)));
+    const sig = crypto.createHmac('sha256', ctx.secret).update(body).digest('base64')
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return body + '.' + sig;
+  };
+
+  /** opts.autoPong=false → zombie that never answers pings. opts.onFrame(msg, client). */
+  ctx.connect = function (claims, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve, reject) {
+      const ws = new WebSocket(wsUrl, { autoPong: opts.autoPong !== false });
+      const client = { ws: ws, frames: [], closedAt: 0, closeCode: 0, claims: claims };
+      const keep = opts.keepFrames !== false;
+      ws.on('message', function (raw) {
+        let msg;
+        try { msg = JSON.parse(String(raw)); } catch (e) { return; }
+        msg.at = Date.now();
+        if (keep) client.frames.push(msg);
+        if (opts.onFrame) opts.onFrame(msg, client);
+        if (msg.type === 'auth.ok') resolve(client);
+        if (msg.type === 'auth.error') reject(new Error('auth failed'));
+      });
+      ws.on('close', function (code) { client.closedAt = Date.now(); client.closeCode = code; });
+      ws.on('error', function (e) { if (!client.closedAt && opts.rejectOnError) reject(e); });
+      ws.on('open', function () {
+        ws.send(JSON.stringify({ type: 'auth', token: ctx.token(claims) }));
+      });
+    });
+  };
+
+  ctx.visitorClaims = function (cid, brandId) {
+    ctx.uidSeq += 1;
+    const uid = uidPrefix + ctx.uidSeq;
+    return {
+      role: 'visitor',
+      visitor_uid: uid,
+      conversation_id: cid,
+      brand_id: brandId === undefined ? 1 : brandId,
+      channels: ['visitor:' + uid, 'conv:' + cid],
+    };
+  };
+
+  ctx.agentOn = async function (cid, opts) {
+    const agent = await ctx.connect({ role: 'agent', agent_id: 1, channels: ['agent:1'] }, opts);
+    agent.ws.send(JSON.stringify({ type: 'subscribe', channel: 'staff:conv:' + cid }));
+    await waitFor(function () {
+      return agent.frames.some(function (f) { return f.type === 'subscribed' && f.channel === 'staff:conv:' + cid; });
+    }, 3000, 'agent subscribe');
+    return agent;
+  };
+
+  ctx.sendPresence = function (client, cid, status, extra) {
+    client.ws.send(JSON.stringify({
+      type: 'client_event',
+      event: 'visitor.presence',
+      data: {
+        conversation_id: cid,
+        visitor_presence: Object.assign({
+          status: status,
+          widget_open: status === 'active',
+          page_visible: status !== 'away',
+          presence_ts: Date.now(),
+        }, extra || {}),
+      },
+    }));
+  };
+}
+
 function presenceFrames(client, cid, status) {
   return client.frames.filter(function (f) {
     return f.type === 'event'
@@ -239,6 +285,7 @@ module.exports = {
   waitFor,
   percentile,
   startServer,
+  remoteServer,
   presenceFrames,
   closeAll,
   WebSocket,

@@ -149,8 +149,8 @@
             presence.status = 'active';
             presence.label = 'Active';
         }
-        var floor = Date.now();
-        if (livePresenceTs > floor) floor = livePresenceTs;
+        // presence_ts is the visitor's clock; this PC's Date.now() would outrank their real Left.
+        var floor = selectedId === conversationId ? livePresenceTs : 0;
         for (var i = 0; i < (lastConversations || []).length; i++) {
             if ((parseInt(lastConversations[i].id, 10) || 0) !== conversationId) continue;
             var prevTs = presenceStamp(lastConversations[i].visitor_presence);
