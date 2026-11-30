@@ -4,7 +4,7 @@
  */
 return [
     'mode' => 'ws',
-    'ws_url' => 'wss://livechat.3knotsdigital.com/lc-realtime',
-    'publish_url' => 'https://livechat.3knotsdigital.com/lc-realtime/publish',
+    'ws_url' => 'wss://livechat.360cloud.site/lc-realtime',
+    'publish_url' => 'https://livechat.360cloud.site/lc-realtime/publish',
     'secret' => 'local-dev-realtime-secret',
 ];
