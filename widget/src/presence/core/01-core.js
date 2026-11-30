@@ -182,4 +182,3 @@
             var force = String(fields.force_status || '').toLowerCase();
             var leftReason = String(fields.left_reason || '').toLowerCase();
             var status = 'active';
-            var label = 'Active';

@@ -55,7 +55,7 @@ const visitorSse = new Map();
 const visitorMsgAcks = new Map();
 /** Last message.new publish — exposed on /health for live debugging */
 let lastMessageNew = null;
-const REALTIME_BUILD = 42;
+const REALTIME_BUILD = 43;
 /** Optional PHP visitor-ack bridge (e.g. http://127.0.0.1/api/visitor-ack.php or full https URL). */
 const VISITOR_ACK_URL = String(process.env.LC_VISITOR_ACK_URL || '').trim();
 /** Browser never POSTs visitor-send. Node saves the row, then replies on the same socket. */
@@ -102,9 +102,51 @@ function slimAvatarField(value) {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Strip fat fields (base64 avatars) so WS frames always fit proxy/browser limits. */
+/** Compact visitor.presence — desk only needs status + flags + ts. */
+function slimPresenceFields(presence) {
+  if (!presence || typeof presence !== 'object') return null;
+  const status = String(presence.status || '').toLowerCase();
+  if (!status) return null;
+  const out = { status: status };
+  if (presence.widget_open !== undefined) out.widget_open = !!presence.widget_open;
+  if (presence.page_visible !== undefined) out.page_visible = !!presence.page_visible;
+  if (presence.left_site || status === 'left') out.left_site = true;
+  const ts = parseInt(presence.presence_ts || presence.ts || 0, 10) || 0;
+  if (ts > 0) out.presence_ts = ts;
+  const from = String(presence.from_status || '').toLowerCase();
+  if (from) out.from_status = from;
+  const reason = String(presence.left_reason || '');
+  if (status === 'left' && reason) out.left_reason = reason.slice(0, 40);
+  return out;
+}
+
+/** Strip fat fields so hot WS frames stay small (presence/typing/messages). */
 function slimEventData(event, data) {
   if (!data || typeof data !== 'object') return data || {};
+  if (event === 'visitor.presence') {
+    const cid = parseInt(data.conversation_id, 10) || 0;
+    const slimP = slimPresenceFields(data.visitor_presence || data);
+    if (!slimP) return { conversation_id: cid };
+    const out = { conversation_id: cid, visitor_presence: slimP };
+    const vid = parseInt(data.visitor_id, 10) || 0;
+    if (vid > 0) out.visitor_id = vid;
+    return out;
+  }
+  if (event === 'typing') {
+    const out = {
+      conversation_id: parseInt(data.conversation_id, 10) || 0,
+      role: String(data.role || ''),
+      typing: !(data.typing === false || data.typing === 0 || data.typing === '0' || data.typing === 'false'),
+    };
+    if (data.cleared) out.cleared = 1;
+    const name = String(data.name || '').slice(0, 80);
+    if (name) out.name = name;
+    if (out.typing) {
+      const preview = String(data.preview || data.draft || '').slice(0, 160);
+      if (preview) out.preview = preview;
+    }
+    return out;
+  }
   if (event !== 'message.new' && event !== 'staff.message') return data;
   const out = Object.assign({}, data);
   if (out.message && typeof out.message === 'object') {
@@ -979,15 +1021,13 @@ function scheduleVisitorSocketGoneLeft(ws) {
 
     const presence = {
       status: 'left',
-      label: 'Left website',
       widget_open: false,
       page_visible: false,
-      window_focused: false,
       left_site: true,
       left_reason: 'socket_gone',
       presence_ts: Date.now(),
-      from_status: lastStatus || '',
     };
+    if (lastStatus) presence.from_status = lastStatus;
     const channels = ['conv:' + cid, 'staff:conv:' + cid];
     if (snapClaims.brand_id > 0) channels.push('brand:' + snapClaims.brand_id + ':inbox');
     if (snapClaims.agent_id > 0) channels.push('agent:' + snapClaims.agent_id);
@@ -1120,6 +1160,8 @@ function publishMany(channels, event, data) {
     set.forEach(function (client) {
       if (client.readyState !== 1 || seenClients.has(client)) return;
       const role = String((client._lcClaims && client._lcClaims.role) || '');
+      // Presence is staff-facing — never echo back onto the visitor socket.
+      if (event === 'visitor.presence' && role === 'visitor') return;
       // Stale visitor ghosts: skip normal message.new. Close frames always land —
       // freshness skip was why "Chat closed by agent" only appeared after reload.
       if (event === 'message.new' && role === 'visitor'
@@ -1797,18 +1839,19 @@ function wireWebSocket(server) {
           const channels = [convCh, staffCh];
           if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
           if (agentId > 0) channels.push('agent:' + agentId);
-          const draft = String(data.draft || data.preview || '').slice(0, 2000);
+          const draft = String(data.draft || data.preview || '').slice(0, 160);
           const cleared = data.cleared === true || data.cleared === 1 || data.cleared === '1';
           const typingOn = !cleared && !(data.typing === false || data.typing === 0 || data.typing === '0' || data.typing === 'false');
-          publishMany(channels, 'typing', {
+          const typingPayload = {
             conversation_id: cid,
             role: 'visitor',
             typing: typingOn,
-            cleared: cleared ? 1 : 0,
-            preview: typingOn ? draft : '',
-            draft: typingOn ? draft : '',
-            name: String(data.name || ''),
-          });
+          };
+          if (cleared) typingPayload.cleared = 1;
+          if (typingOn && draft) typingPayload.preview = draft;
+          const tName = String(data.name || '').slice(0, 80);
+          if (tName) typingPayload.name = tName;
+          publishMany(channels, 'typing', typingPayload);
           return;
         }
 
@@ -1822,29 +1865,35 @@ function wireWebSocket(server) {
         const staffCh = 'staff:conv:' + cid;
         const brandId = parseInt(claims.brand_id, 10) || parseInt(data.brand_id, 10) || 0;
         const agentId = parseInt(claims.agent_id, 10) || parseInt(data.agent_id, 10) || 0;
-        if (!(ws._lcChannels && ws._lcChannels.has(convCh))) {
+        const needsConvSub = !(ws._lcChannels && ws._lcChannels.has(convCh));
+        if (needsConvSub) {
           subscribe(ws, convCh);
-          if (ws.readyState === 1) {
-            try {
-              ws.send(JSON.stringify({ type: 'subscribed', channel: convCh }));
-            } catch (eSubAck) { /* ignore */ }
-            replayMessageNew(ws, convCh);
-          }
         }
-        const presence = data.visitor_presence || data || {};
+        // Slim + fan out presence FIRST — never block desk ticks behind message replay.
+        const presence = slimPresenceFields(data.visitor_presence || data) || {};
         const statusNow = String((presence && presence.status) || '').toLowerCase();
         if (statusNow) {
           ws._lcLastPresenceStatus = statusNow;
           ws._lcLastPresencePayload = { conversation_id: cid, visitor_presence: presence };
         }
         cancelVisitorSocketGoneLeft(String(claims.visitor_uid || ''));
-        const channels = [convCh, staffCh];
-        if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
+        // Staff rooms only (conv kept for agents still joined there; visitors skipped in publishMany).
+        const channels = [staffCh, convCh];
         if (agentId > 0) channels.push('agent:' + agentId);
+        if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
         publishMany(channels, 'visitor.presence', {
           conversation_id: cid,
           visitor_presence: presence,
         });
+        if (needsConvSub && ws.readyState === 1) {
+          try {
+            ws.send(JSON.stringify({ type: 'subscribed', channel: convCh }));
+          } catch (eSubAck) { /* ignore */ }
+          // Defer history replay so presence/typing stay first on the wire.
+          setImmediate(function () {
+            try { replayMessageNew(ws, convCh); } catch (eRep) { /* ignore */ }
+          });
+        }
         return;
       }
     });

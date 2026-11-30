@@ -115,6 +115,8 @@ function publishMany(channels, event, data) {
     set.forEach(function (client) {
       if (client.readyState !== 1 || seenClients.has(client)) return;
       const role = String((client._lcClaims && client._lcClaims.role) || '');
+      // Presence is staff-facing — never echo back onto the visitor socket.
+      if (event === 'visitor.presence' && role === 'visitor') return;
       // Stale visitor ghosts: skip normal message.new. Close frames always land —
       // freshness skip was why "Chat closed by agent" only appeared after reload.
       if (event === 'message.new' && role === 'visitor'

@@ -390,15 +390,13 @@ function scheduleVisitorSocketGoneLeft(ws) {
 
     const presence = {
       status: 'left',
-      label: 'Left website',
       widget_open: false,
       page_visible: false,
-      window_focused: false,
       left_site: true,
       left_reason: 'socket_gone',
       presence_ts: Date.now(),
-      from_status: lastStatus || '',
     };
+    if (lastStatus) presence.from_status = lastStatus;
     const channels = ['conv:' + cid, 'staff:conv:' + cid];
     if (snapClaims.brand_id > 0) channels.push('brand:' + snapClaims.brand_id + ':inbox');
     if (snapClaims.agent_id > 0) channels.push('agent:' + snapClaims.agent_id);

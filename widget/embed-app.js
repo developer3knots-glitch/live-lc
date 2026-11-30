@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 311;
+var LC_WIDGET_BUILD = 312;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -628,34 +628,30 @@ var LC_WIDGET_BUILD = 311;
             var force = String(fields.force_status || '').toLowerCase();
             var leftReason = String(fields.left_reason || '').toLowerCase();
             var status = 'active';
-            var label = 'Active';
 
 /* widget/src/presence/core/02-core.js — part 2 of core.js */
             if (fields.left_site || force === 'left' || force === 'tab_closed' || force === 'site_left') {
                 status = 'left';
-                label = 'Left website';
             } else if (force === 'away' || force === 'tab' || tabHidden) {
                 status = 'away';
-                label = 'Tab';
             } else if (force === 'minimized' || !fields.chat_open) {
                 status = 'minimized';
-                label = 'Chat minimized';
             } else if (force === 'active' || fields.chat_open) {
                 status = 'active';
-                label = 'Active';
             }
 
-            return {
+            // Wire-light: desk rebuilds label; skip last_seen / window_focused.
+            var out = {
                 status: status,
-                label: label,
                 widget_open: !!fields.chat_open,
                 page_visible: !tabHidden,
-                window_focused: !!fields.window_focused && !tabHidden,
-                left_site: status === 'left',
-                left_reason: status === 'left' ? (leftReason || 'left') : '',
-                presence_ts: ts || nextPresenceTs(),
-                last_seen: new Date().toISOString()
+                presence_ts: ts || nextPresenceTs()
             };
+            if (status === 'left') {
+                out.left_site = true;
+                out.left_reason = leftReason || 'left';
+            }
+            return out;
         }
 
         function pushPresenceOverWs(fields, ts, fromStatus) {
@@ -665,7 +661,7 @@ var LC_WIDGET_BUILD = 311;
             }
             if (cid < 1) return false;
             var payload = localPresencePayload(fields, ts);
-            payload.from_status = fromStatus || '';
+            if (fromStatus) payload.from_status = fromStatus;
             payload.presence_ts = ts || nextPresenceTs();
             var eventData = {
                 conversation_id: cid,
@@ -5113,7 +5109,7 @@ var LC_WIDGET_BUILD = 311;
         if (!conversationId || chatClosed) return;
         var input = document.getElementById('lc-input');
         var draft = input ? String(input.value || '') : '';
-        if (draft.length > 2000) draft = draft.slice(0, 2000);
+        if (draft.length > 160) draft = draft.slice(0, 160);
         if (draft.replace(/\s/g, '') === '') {
             stopOwnTyping(true);
             return;
@@ -5143,8 +5139,7 @@ var LC_WIDGET_BUILD = 311;
             conversation_id: cid,
             visitor_uid: visitorUid || '',
             typing: !!isTyping,
-            draft: String(draft || ''),
-            preview: String(draft || ''),
+            preview: String(draft || '').slice(0, 160),
             role: 'visitor',
             name: String(serverVisitorName || '').trim(),
             cleared: cleared ? 1 : 0

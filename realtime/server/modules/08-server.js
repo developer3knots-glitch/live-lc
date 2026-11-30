@@ -98,18 +98,19 @@
           const channels = [convCh, staffCh];
           if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
           if (agentId > 0) channels.push('agent:' + agentId);
-          const draft = String(data.draft || data.preview || '').slice(0, 2000);
+          const draft = String(data.draft || data.preview || '').slice(0, 160);
           const cleared = data.cleared === true || data.cleared === 1 || data.cleared === '1';
           const typingOn = !cleared && !(data.typing === false || data.typing === 0 || data.typing === '0' || data.typing === 'false');
-          publishMany(channels, 'typing', {
+          const typingPayload = {
             conversation_id: cid,
             role: 'visitor',
             typing: typingOn,
-            cleared: cleared ? 1 : 0,
-            preview: typingOn ? draft : '',
-            draft: typingOn ? draft : '',
-            name: String(data.name || ''),
-          });
+          };
+          if (cleared) typingPayload.cleared = 1;
+          if (typingOn && draft) typingPayload.preview = draft;
+          const tName = String(data.name || '').slice(0, 80);
+          if (tName) typingPayload.name = tName;
+          publishMany(channels, 'typing', typingPayload);
           return;
         }
 
@@ -123,29 +124,35 @@
         const staffCh = 'staff:conv:' + cid;
         const brandId = parseInt(claims.brand_id, 10) || parseInt(data.brand_id, 10) || 0;
         const agentId = parseInt(claims.agent_id, 10) || parseInt(data.agent_id, 10) || 0;
-        if (!(ws._lcChannels && ws._lcChannels.has(convCh))) {
+        const needsConvSub = !(ws._lcChannels && ws._lcChannels.has(convCh));
+        if (needsConvSub) {
           subscribe(ws, convCh);
-          if (ws.readyState === 1) {
-            try {
-              ws.send(JSON.stringify({ type: 'subscribed', channel: convCh }));
-            } catch (eSubAck) { /* ignore */ }
-            replayMessageNew(ws, convCh);
-          }
         }
-        const presence = data.visitor_presence || data || {};
+        // Slim + fan out presence FIRST — never block desk ticks behind message replay.
+        const presence = slimPresenceFields(data.visitor_presence || data) || {};
         const statusNow = String((presence && presence.status) || '').toLowerCase();
         if (statusNow) {
           ws._lcLastPresenceStatus = statusNow;
           ws._lcLastPresencePayload = { conversation_id: cid, visitor_presence: presence };
         }
         cancelVisitorSocketGoneLeft(String(claims.visitor_uid || ''));
-        const channels = [convCh, staffCh];
-        if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
+        // Staff rooms only (conv kept for agents still joined there; visitors skipped in publishMany).
+        const channels = [staffCh, convCh];
         if (agentId > 0) channels.push('agent:' + agentId);
+        if (brandId > 0) channels.push('brand:' + brandId + ':inbox');
         publishMany(channels, 'visitor.presence', {
           conversation_id: cid,
           visitor_presence: presence,
         });
+        if (needsConvSub && ws.readyState === 1) {
+          try {
+            ws.send(JSON.stringify({ type: 'subscribed', channel: convCh }));
+          } catch (eSubAck) { /* ignore */ }
+          // Defer history replay so presence/typing stay first on the wire.
+          setImmediate(function () {
+            try { replayMessageNew(ws, convCh); } catch (eRep) { /* ignore */ }
+          });
+        }
         return;
       }
     });

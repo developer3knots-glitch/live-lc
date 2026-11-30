@@ -39,7 +39,7 @@
         if (!conversationId || chatClosed) return;
         var input = document.getElementById('lc-input');
         var draft = input ? String(input.value || '') : '';
-        if (draft.length > 2000) draft = draft.slice(0, 2000);
+        if (draft.length > 160) draft = draft.slice(0, 160);
         if (draft.replace(/\s/g, '') === '') {
             stopOwnTyping(true);
             return;
@@ -69,8 +69,7 @@
             conversation_id: cid,
             visitor_uid: visitorUid || '',
             typing: !!isTyping,
-            draft: String(draft || ''),
-            preview: String(draft || ''),
+            preview: String(draft || '').slice(0, 160),
             role: 'visitor',
             name: String(serverVisitorName || '').trim(),
             cleared: cleared ? 1 : 0

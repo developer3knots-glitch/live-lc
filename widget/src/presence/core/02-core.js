@@ -1,29 +1,26 @@
 /* widget/src/presence/core/02-core.js — part 2 of core.js */
             if (fields.left_site || force === 'left' || force === 'tab_closed' || force === 'site_left') {
                 status = 'left';
-                label = 'Left website';
             } else if (force === 'away' || force === 'tab' || tabHidden) {
                 status = 'away';
-                label = 'Tab';
             } else if (force === 'minimized' || !fields.chat_open) {
                 status = 'minimized';
-                label = 'Chat minimized';
             } else if (force === 'active' || fields.chat_open) {
                 status = 'active';
-                label = 'Active';
             }
 
-            return {
+            // Wire-light: desk rebuilds label; skip last_seen / window_focused.
+            var out = {
                 status: status,
-                label: label,
                 widget_open: !!fields.chat_open,
                 page_visible: !tabHidden,
-                window_focused: !!fields.window_focused && !tabHidden,
-                left_site: status === 'left',
-                left_reason: status === 'left' ? (leftReason || 'left') : '',
-                presence_ts: ts || nextPresenceTs(),
-                last_seen: new Date().toISOString()
+                presence_ts: ts || nextPresenceTs()
             };
+            if (status === 'left') {
+                out.left_site = true;
+                out.left_reason = leftReason || 'left';
+            }
+            return out;
         }
 
         function pushPresenceOverWs(fields, ts, fromStatus) {
@@ -33,7 +30,7 @@
             }
             if (cid < 1) return false;
             var payload = localPresencePayload(fields, ts);
-            payload.from_status = fromStatus || '';
+            if (fromStatus) payload.from_status = fromStatus;
             payload.presence_ts = ts || nextPresenceTs();
             var eventData = {
                 conversation_id: cid,

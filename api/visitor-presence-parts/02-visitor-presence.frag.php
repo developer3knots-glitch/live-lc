@@ -61,24 +61,24 @@
     ])['status'] ?? '');
     if ($conversationId > 0 && $earlyStatus !== '' && $earlyStatus !== $earlyPrev
         && function_exists('lc_realtime_mode') && lc_realtime_mode() === 'ws') {
+        // Keep HTTP→WS presence tiny (desk rebuilds labels).
         $earlyPresence = [
             'status' => $earlyStatus,
-            'label' => $earlyStatus === 'minimized' ? 'Chat minimized'
-                : ($earlyStatus === 'left' ? 'Left website'
-                    : ($earlyStatus === 'away' ? 'Tab'
-                        : ($earlyStatus === 'window' ? 'Tab' : 'Active'))),
             'widget_open' => !$earlyPanelClosed && !$leftSite,
             'page_visible' => (int) $pageVisible === 1,
-            'window_focused' => (int) $windowOpenFlag === 1,
-            'left_site' => $leftSite,
             'presence_ts' => $presenceTs > 0 ? $presenceTs : $prevTs,
-            'from_status' => $earlyPrev,
         ];
+        if ($leftSite) {
+            $earlyPresence['left_site'] = true;
+        }
+        if ($earlyPrev !== '') {
+            $earlyPresence['from_status'] = $earlyPrev;
+        }
         $earlyChannels = function_exists('lc_realtime_staff_channels')
             ? lc_realtime_staff_channels($conversationId)
             : [
-                lc_realtime_channel_conversation($conversationId),
                 lc_realtime_channel_staff_conversation($conversationId),
+                lc_realtime_channel_conversation($conversationId),
             ];
         if ($agentId > 0) {
             $earlyChannels[] = lc_realtime_channel_agent($agentId);
