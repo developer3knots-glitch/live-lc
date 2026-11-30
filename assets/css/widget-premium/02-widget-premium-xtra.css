@@ -11,7 +11,12 @@
 .lcw-head-actions {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    justify-content: flex-end;
+    gap: 0.4rem;
     flex-shrink: 0;
     margin-left: auto;
+    padding-right: 1px;
+    position: relative;
+    z-index: 2;
+}
 

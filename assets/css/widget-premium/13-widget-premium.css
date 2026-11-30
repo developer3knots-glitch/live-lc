@@ -143,8 +143,27 @@
 
 #lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro {
     display: grid;
-    grid-template-columns: 36px 1fr auto;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
     align-items: center;
+    column-gap: 0.35rem;
+}
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro > .lcw-head-menu-wrap {
+    grid-column: 1;
+    grid-row: 1;
+}
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro > .lcw-head-agent-pill {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+}
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro > .lcw-head-actions {
+    grid-column: 3;
+    grid-row: 1;
+}
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro > .lcw-sr-only,
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro > .lcw-ref-badge,
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro > [hidden] {
+    display: none !important;
 }
 
 #lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-icon-btn {

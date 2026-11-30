@@ -49,14 +49,26 @@
 }
 
 #lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-btn {
-    background: transparent;
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, 0.06);
     color: #d1d5db;
+    border: none;
     border-radius: 10px;
     width: 34px;
     height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    margin: 0;
+    line-height: 0;
+}
+#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-btn svg {
+    display: block;
+    width: 16px;
+    height: 16px;
 }
 #lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.12);
     color: #fff;
     transform: none;
 }
