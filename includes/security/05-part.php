@@ -127,8 +127,15 @@ function lc_save_visitor_ipv4(int $visitorId, string $ipv4): void
     lc_record_visitor_ip($visitorId, $ipv4);
 }
 
-function lc_update_visitor_geo(int $visitorId, string $ip, ?string $userAgent, ?string $pageUrl, int $deferForBrandId = 0): void
+/**
+ * $pageIsCurrent: $pageUrl is the page the visitor is looking at (a page view or
+ * ping from the visible tab). Otherwise (background tab, chat poll, widget load)
+ * it only fills an empty page_url, so Traffic's Current Page never flips to another tab.
+ */
+function lc_update_visitor_geo(int $visitorId, string $ip, ?string $userAgent, ?string $pageUrl, int $deferForBrandId = 0, bool $pageIsCurrent = true): void
 {
+    $pageSql = $pageIsCurrent ? 'page_url = COALESCE(?, page_url)' : 'page_url = COALESCE(page_url, ?)';
+    $pageUrl = $pageUrl !== null && trim($pageUrl) !== '' ? mb_substr(trim($pageUrl), 0, 500) : null;
     // Geo providers can take seconds for a new IP. With a brand id the lookup
     // runs after the response is flushed, then Traffic is told to re-read the row.
     if ($deferForBrandId > 0 && function_exists('lc_realtime_defer')) {
@@ -137,7 +144,7 @@ function lc_update_visitor_geo(int $visitorId, string $ip, ?string $userAgent, ?
         if ($incoming !== '') {
             lc_record_visitor_ip($visitorId, $incoming);
         }
-        lc_db()->prepare('UPDATE visitors SET user_agent = ?, page_url = COALESCE(?, page_url), last_seen = UTC_TIMESTAMP() WHERE id = ?')
+        lc_db()->prepare('UPDATE visitors SET user_agent = ?, ' . $pageSql . ', last_seen = UTC_TIMESTAMP() WHERE id = ?')
             ->execute([$userAgent, $pageUrl, $visitorId]);
         lc_realtime_defer(static function () use ($visitorId, $ip, $deferForBrandId): void {
             $stored = lc_visitor_stored_ipv4($visitorId);
@@ -174,7 +181,7 @@ function lc_update_visitor_geo(int $visitorId, string $ip, ?string $userAgent, ?
         $geoIp = $ip;
     }
 
-    $stmt = lc_db()->prepare('UPDATE visitors SET user_agent = ?, page_url = COALESCE(?, page_url), last_seen = UTC_TIMESTAMP() WHERE id = ?');
+    $stmt = lc_db()->prepare('UPDATE visitors SET user_agent = ?, ' . $pageSql . ', last_seen = UTC_TIMESTAMP() WHERE id = ?');
     $stmt->execute([$userAgent, $pageUrl, $visitorId]);
     if (function_exists('lc_refresh_visitor_geo')) {
         lc_refresh_visitor_geo($visitorId, $geoIp);

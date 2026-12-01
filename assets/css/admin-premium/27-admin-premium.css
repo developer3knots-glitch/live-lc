@@ -15,6 +15,18 @@
     border: 1px solid #e2e8f0;
 }
 
+.lc-traffic-page-cell .lc-traffic-page {
+    align-self: flex-start;
+    max-width: 260px;
+    text-decoration: none;
+}
+
+.lc-traffic-page-cell .lc-traffic-page:hover {
+    color: #0f172a;
+    border-color: #cbd5e1;
+    text-decoration: underline;
+}
+
 .lc-traffic-action-btn {
     white-space: nowrap;
 }

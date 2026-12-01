@@ -59,7 +59,7 @@ try {
         }
     } else {
         $visitorId = (int) $visitor['id'];
-        lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl);
+        lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, 0, false);
         $db->prepare('UPDATE visitors SET email = ? WHERE id = ?')->execute([$email, $visitorId]);
     }
 

@@ -56,7 +56,7 @@ try {
     if ($visitorId < 1) {
         lc_json(['success' => false, 'error' => 'Conversation not found'], 404);
     }
-    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl);
+    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, 0, false);
 
     // Optional token check when provided (ended screen keeps it in memory)
     if ($chatToken !== '' && !lc_validate_chat_token($conversationId, $chatToken)) {

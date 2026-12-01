@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 317;
+var LC_WIDGET_BUILD = 318;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -1202,10 +1202,18 @@ var LC_WIDGET_BUILD = 317;
             });
         }
 
+        // Presence goes over WS without a URL; this ping makes Traffic's Current Page
+        // follow the tab the visitor is looking at.
+        var lastVisiblePingAt = 0;
+
         // visibility hidden → Tab change; visible → handled in active.js (back on tab)
         document.addEventListener('visibilitychange', function () {
             if (document.visibilityState === 'visible') {
                 emitPresenceBackOnTab();
+                if (Date.now() - lastVisiblePingAt > 5000) {
+                    lastVisiblePingAt = Date.now();
+                    sendStay(false);
+                }
                 if (conversationId && !chatClosed) {
                     if (!blockHttpMessageSync()) scheduleCatchupSync();
                     if (!(realtimeClient && realtimeClient.isConnected && realtimeClient.isConnected())) {
@@ -5266,6 +5274,7 @@ var LC_WIDGET_BUILD = 317;
                 page_url: window.location.href,
                 page_title: document.title || '',
                 event: 'ping',
+                page_visible: (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 0 : 1,
                 public_ipv4: ip,
                 website_url: ''
             })

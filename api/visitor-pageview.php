@@ -268,9 +268,10 @@ try {
     $visitorName = '';
     $visitorEmail = '';
     try {
-        $leftStmt = $db->prepare('SELECT left_site_at, last_seen, name, email, ip_address FROM visitors WHERE id = ? LIMIT 1');
+        $leftStmt = $db->prepare('SELECT left_site_at, last_seen, name, email, ip_address, page_url FROM visitors WHERE id = ? LIMIT 1');
         $leftStmt->execute([$visitorId]);
         $leftRow = $leftStmt->fetch() ?: [];
+        $prevPageUrl = (string) ($leftRow['page_url'] ?? '');
         $wasLeft = !empty($leftRow['left_site_at']);
         $prevLastSeen = $leftRow['last_seen'] ?? null;
         $visitorName = trim((string) ($leftRow['name'] ?? ''));
@@ -303,7 +304,9 @@ try {
     } elseif ($event === 'ping' && $durationSeconds > 0 && $pageUrl !== '') {
         lc_update_last_page_view_duration($visitorId, $brandId, $pageUrl, $durationSeconds);
     }
-    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, $brandId);
+    $pageVisible = !isset($input['page_visible']) || (string) $input['page_visible'] !== '0';
+    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, $brandId, $pageVisible);
+    $pageChanged = $pageVisible && $pageUrl !== '' && mb_substr($pageUrl, 0, 500) !== ($prevPageUrl ?? '');
     if (!$isNewVisitor && $prevLastSeen) {
         $prevTs = strtotime((string) $prevLastSeen . ' UTC');
         // Quiet for 5 minutes, then a new hit: this is a new visit, not the old clock.
@@ -335,7 +338,15 @@ try {
         $shouldNotify = $isNewVisitor || $wasLeft || $wasAway || !empty($visitorUidRotated);
     }
 
-    if (function_exists('lc_realtime_publish_traffic') && ($event !== 'ping' || $shouldNotify || $needPageView)) {
+    if (function_exists('lc_realtime_publish_traffic') && ($event !== 'ping' || $shouldNotify || $needPageView || !empty($pageChanged))) {
+        if (empty($pageVisible)) {
+            try {
+                $storedPage = $db->prepare('SELECT page_url FROM visitors WHERE id = ? LIMIT 1');
+                $storedPage->execute([$visitorId]);
+                $pageUrl = (string) ($storedPage->fetchColumn() ?: $pageUrl);
+            } catch (Throwable $e) {
+            }
+        }
         $pagePath = $pageUrl;
         $parsed = $pageUrl !== '' ? parse_url($pageUrl) : false;
         if (is_array($parsed) && !empty($parsed['path'])) {

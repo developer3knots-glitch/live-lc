@@ -178,6 +178,7 @@
                 page_url: window.location.href,
                 page_title: document.title || '',
                 event: 'ping',
+                page_visible: (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 0 : 1,
                 public_ipv4: ip,
                 website_url: ''
             })

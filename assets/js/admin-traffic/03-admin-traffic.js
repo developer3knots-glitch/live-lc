@@ -74,7 +74,6 @@
             var name = row.name || 'Visitor';
             var ip = row.ip || '';
             var email = row.email || '';
-            var page = row.page_url || row.page_path || '—';
             var time = formatSiteTime(rowTimeSeconds(row));
             var status = row.status || 'left';
             var blocked = !!row.ip_blocked;
@@ -100,12 +99,32 @@
                     '<td class="lc-traffic-td-actions">' + actionCell(row) + '</td>' +
                     '<td>' + agentCell(row.agent_name) + '</td>' +
                     '<td><span class="lc-traffic-time" data-visit-key="' + esc(visitorKey(row)) + '">' + esc(time) + '</span></td>' +
-                    '<td><span class="lc-traffic-page" title="' + esc(row.page_url || '') + '">' + esc(page) + '</span></td>' +
+                    '<td>' + pageCell(row) + '</td>' +
                     '<td>' + deviceCell(row) + '</td>' +
                 '</tr>'
             );
         }).join('');
         bodyEl.dataset.paintKey = paintKey;
+    }
+
+    /** Path in the chip (the domain alone hid which page it was), site below, full URL opens in a new tab. */
+    function pageCell(row) {
+        var url = String(row.page_url || '').trim();
+        var m = /^https?:\/\/([^\/?#]+)([^#]*)/i.exec(url);
+        if (!m) {
+            var text = url || String(row.page_path || '');
+            return text
+                ? '<span class="lc-traffic-page" title="' + esc(text) + '">' + esc(text) + '</span>'
+                : '<span class="lc-traffic-muted">—</span>';
+        }
+        var host = m[1].replace(/^www\./i, '');
+        var path = m[2] || '/';
+        return (
+            '<div class="lc-traffic-person-text lc-traffic-page-cell">' +
+                '<a class="lc-traffic-page" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' + esc(path) + '</a>' +
+                '<span class="lc-traffic-ip">' + esc(host) + '</span>' +
+            '</div>'
+        );
     }
 
     /** One row per visit: a visitor who comes back gets a new key, so a new row. */

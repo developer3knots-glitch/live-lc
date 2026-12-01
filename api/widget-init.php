@@ -155,7 +155,7 @@ try {
         $visitorId = (int) $visitor['id'];
         // Never block chat start/send on external geo APIs (ip-api etc).
         try {
-            $db->prepare('UPDATE visitors SET last_seen = UTC_TIMESTAMP(), user_agent = COALESCE(?, user_agent), page_url = COALESCE(?, page_url) WHERE id = ?')
+            $db->prepare('UPDATE visitors SET last_seen = UTC_TIMESTAMP(), user_agent = COALESCE(?, user_agent), page_url = COALESCE(page_url, ?) WHERE id = ?')
                 ->execute([
                     $userAgent !== '' ? $userAgent : null,
                     $pageUrl !== '' ? $pageUrl : null,
@@ -169,7 +169,7 @@ try {
             $geoPage = $pageUrl;
             lc_realtime_defer(static function () use ($visitorId, $geoIp, $geoUa, $geoPage): void {
                 try {
-                    lc_update_visitor_geo($visitorId, $geoIp, $geoUa, $geoPage);
+                    lc_update_visitor_geo($visitorId, $geoIp, $geoUa, $geoPage, 0, false);
                 } catch (Throwable $e) {
                 }
             });

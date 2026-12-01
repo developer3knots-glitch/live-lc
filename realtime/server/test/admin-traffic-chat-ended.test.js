@@ -177,3 +177,19 @@ test('supervise click changes the paint key so the button repaints', function ()
   assert.notEqual(ctx.key(Object.assign({}, row, { is_supervising: true })), before);
   assert.notEqual(ctx.key(Object.assign({}, row, { agent_id: 9 })), before);
 });
+
+test('current page cell shows the path, the site, and links the real URL', function () {
+  const escSrc = fs.readFileSync(path.join(ROOT, 'assets/js/admin-traffic/01-admin-traffic.js'), 'utf8');
+  const escFn = escSrc.slice(escSrc.indexOf('function esc('), escSrc.indexOf('function countryCodeFromRow('));
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(escFn + extractFn('pageCell') + ';this.cell = pageCell;', ctx);
+  const html = ctx.cell({ page_url: 'https://www.marketingandpublishinghousellc.com/lp/book-publishers/?gclid=1"x' });
+  assert.match(html, /href="https:\/\/www\.marketingandpublishinghousellc\.com\/lp\/book-publishers\/\?gclid=1&quot;x"/);
+  assert.match(html, />\/lp\/book-publishers\/\?gclid=1&quot;x<\/a>/);
+  assert.match(html, /<span class="lc-traffic-ip">marketingandpublishinghousellc\.com<\/span>/);
+  assert.match(html, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(ctx.cell({ page_url: 'https://kdpbookpub.com' }), />\/<\/a>/);
+  assert.doesNotMatch(ctx.cell({ page_url: 'javascript:alert(1)' }), /href=/);
+  assert.match(ctx.cell({}), /lc-traffic-muted/);
+});

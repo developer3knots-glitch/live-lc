@@ -16,10 +16,18 @@
             });
         }
 
+        // Presence goes over WS without a URL; this ping makes Traffic's Current Page
+        // follow the tab the visitor is looking at.
+        var lastVisiblePingAt = 0;
+
         // visibility hidden → Tab change; visible → handled in active.js (back on tab)
         document.addEventListener('visibilitychange', function () {
             if (document.visibilityState === 'visible') {
                 emitPresenceBackOnTab();
+                if (Date.now() - lastVisiblePingAt > 5000) {
+                    lastVisiblePingAt = Date.now();
+                    sendStay(false);
+                }
                 if (conversationId && !chatClosed) {
                     if (!blockHttpMessageSync()) scheduleCatchupSync();
                     if (!(realtimeClient && realtimeClient.isConnected && realtimeClient.isConnected())) {

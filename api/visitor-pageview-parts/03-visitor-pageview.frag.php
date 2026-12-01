@@ -13,7 +13,15 @@
         $shouldNotify = $isNewVisitor || $wasLeft || $wasAway || !empty($visitorUidRotated);
     }
 
-    if (function_exists('lc_realtime_publish_traffic') && ($event !== 'ping' || $shouldNotify || $needPageView)) {
+    if (function_exists('lc_realtime_publish_traffic') && ($event !== 'ping' || $shouldNotify || $needPageView || !empty($pageChanged))) {
+        if (empty($pageVisible)) {
+            try {
+                $storedPage = $db->prepare('SELECT page_url FROM visitors WHERE id = ? LIMIT 1');
+                $storedPage->execute([$visitorId]);
+                $pageUrl = (string) ($storedPage->fetchColumn() ?: $pageUrl);
+            } catch (Throwable $e) {
+            }
+        }
         $pagePath = $pageUrl;
         $parsed = $pageUrl !== '' ? parse_url($pageUrl) : false;
         if (is_array($parsed) && !empty($parsed['path'])) {
