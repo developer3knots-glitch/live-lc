@@ -165,3 +165,15 @@ test('Chatting tab drops the row; other visitors untouched', function () {
   assert.equal(ctx.allVisitors[0].visitor_uid, 'u2');
   assert.equal(ctx.allVisitors[0].status, 'chatting');
 });
+
+test('supervise click changes the paint key so the button repaints', function () {
+  const ctx = { supervisingIds: {}, openMetaId: 0 };
+  vm.createContext(ctx);
+  vm.runInContext(['visitorKey', 'trafficRowPaintKey'].map(extractFn).join('\n') + ';this.key = trafficRowPaintKey;', ctx);
+  const row = chatting();
+  const before = ctx.key(row);
+  ctx.supervisingIds[50] = true;
+  assert.notEqual(ctx.key(row), before);
+  assert.notEqual(ctx.key(Object.assign({}, row, { is_supervising: true })), before);
+  assert.notEqual(ctx.key(Object.assign({}, row, { agent_id: 9 })), before);
+});

@@ -36,6 +36,9 @@
             row.page_url || row.page_path || '',
             row.activity_label || '',
             row.agent_name || '',
+            String(row.agent_id || ''),
+            String(row.conversation_id || ''),
+            (row.is_supervising || supervisingIds[parseInt(row.conversation_id, 10) || 0]) ? '1' : '0',
             row.ip_blocked ? '1' : '0',
             row.country || row.country_code || '',
             (parseInt(row.visitor_id, 10) || 0) === openMetaId ? '1' : '0'
