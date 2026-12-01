@@ -38,23 +38,7 @@ try {
     lc_ensure_ticket_schema();
     $db = lc_db();
 
-    // Open chat assigned to someone else → keep supervising so it stays on the All tab
-    // under "Supervising" until the close button (not only when opened via ?supervise=1).
-    if ($selectedId > 0 && function_exists('lc_record_agent_supervising')) {
-        try {
-            $selStmt = $db->prepare('SELECT status, agent_id FROM conversations WHERE id = ? LIMIT 1');
-            $selStmt->execute([$selectedId]);
-            $selRow = $selStmt->fetch(PDO::FETCH_ASSOC) ?: null;
-            $selAgent = (int) ($selRow['agent_id'] ?? 0);
-            if ($selRow
-                && ($selRow['status'] ?? '') === 'active'
-                && $selAgent > 0
-                && $selAgent !== $agentId) {
-                lc_record_agent_supervising($selectedId, $agentId);
-            }
-        } catch (Throwable $e) {
-        }
-    }
+    // Supervising is recorded only by the explicit Supervise action (agent-supervise.php / ?supervise=1).
 
     // Search finds any status (incl. closed) by name / email / phone / ticket
     $inboxTab = ($searchQ !== '') ? 'search' : $tab;
@@ -119,7 +103,13 @@ try {
         LEFT JOIN brands b ON b.id = c.brand_id
         WHERE {$where}
         ORDER BY
-            c.started_at DESC,
+            CASE c.status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,
+            COALESCE(
+                (SELECT MAX(m.created_at) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.sender_type IN ('visitor','agent')),
+                c.last_message_at,
+                c.started_at
+            ) DESC,
             c.id DESC
         LIMIT 500
     ";
@@ -177,10 +167,6 @@ try {
                 // so the center pane does not flash empty "Select a chat".
                 if ($extra) {
                     $conversations[] = $extra;
-                    $extraAgent = (int) ($extra['agent_id'] ?? 0);
-                    if ($extraAgent > 0 && $extraAgent !== $agentId && ($extra['status'] ?? '') === 'active') {
-                        $supervisedConvIds[$selectedId] = true;
-                    }
                 }
             } catch (Throwable $e) {
             }
@@ -207,7 +193,7 @@ try {
 
     // One row per public IP (active preferred); different IPs stay separate
     if (function_exists('lc_dedupe_inbox_conversations_by_ip')) {
-        $conversations = lc_dedupe_inbox_conversations_by_ip($conversations);
+        $conversations = lc_dedupe_inbox_conversations_by_ip($conversations, true);
     }
 
     // Mark blocked IPs so the inbox can show a BLOCKED badge
@@ -239,13 +225,34 @@ try {
         lc_mark_inbox_messages_delivered($deliverIds);
     }
 
-    $agentBrandId = lc_agent_brand_id($agent);
-    $accountId = lc_agent_account_id($agent);
+    // "N incoming" = exactly the Unassigned tab: same scope SQL, blocked IPs hidden like the list.
+    $waitingCount = 0;
+    try {
+        [$wWhere, $wParams] = lc_agent_inbox_sql($agent, 'waiting', 'c');
+        $wStmt = $db->prepare("SELECT v.ip_address FROM conversations c JOIN visitors v ON v.id = c.visitor_id WHERE {$wWhere}");
+        $wStmt->execute($wParams);
+        foreach ($wStmt->fetchAll(PDO::FETCH_COLUMN) as $wIp) {
+            $wIp = trim((string) $wIp);
+            if ($wIp !== '') {
+                if (!array_key_exists($wIp, $blockedIpCache)) {
+                    $blockedIpCache[$wIp] = function_exists('lc_is_ip_blocked')
+                        ? lc_is_ip_blocked($wIp, $accountIdForBlock > 0 ? $accountIdForBlock : null)
+                        : false;
+                }
+                if (!empty($blockedIpCache[$wIp])) {
+                    continue;
+                }
+            }
+            $waitingCount++;
+        }
+    } catch (Throwable $e) {
+        $waitingCount = lc_waiting_count(lc_agent_brand_id($agent), lc_agent_account_id($agent));
+    }
 
     lc_json([
         'success' => true,
         'conversations' => $conversations,
-        'waiting_count' => lc_waiting_count($agentBrandId, $accountId),
+        'waiting_count' => $waitingCount,
         'unread_total' => lc_unread_count_for_agent($agentId),
     ]);
 } catch (Throwable $e) {

@@ -1,8 +1,8 @@
 /**
  * admin-chat/inbox/order.js — Stable create-order + safe collapse.
  *
- * Identity: live chats key by visitor_uid/visitor_id (never IP alone) so
- * two active office visitors never wipe each other. Closed rows may collapse
+ * Identity: every row keys by visitor_uid/visitor_id (never IP/email) so
+ * two office visitors never wipe each other. Closed rows may collapse
  * into the same visitor's live row.
  *
  * Display order: sticky session order; newcomers prepend once.
@@ -16,29 +16,14 @@
     function inboxIdentityKeys(row) {
         var keys = [];
         var uid = String((row && row.visitor_uid) || '').trim();
-        var email = String((row && row.visitor_email) || '').trim().toLowerCase();
         var vid = parseInt((row && row.visitor_id) || 0, 10) || 0;
         var id = parseInt((row && row.id) || 0, 10) || 0;
-        var live = inboxRowIsLive(row);
 
-        // Live rows: never IP-merge (NAT / shared office IP was dropping actives).
-        if (live) {
-            if (uid) keys.push('uid:' + uid);
-            if (vid > 0) keys.push('vid:' + vid);
-            if (!keys.length) keys.push('id:' + id);
-            return keys;
-        }
-
-        var ip = String((row && row.visitor_ip) || '').trim();
-        if (ip && ip !== '0.0.0.0' && ip !== '127.0.0.1' && ip !== '::1') {
-            keys.push('ip:' + ip);
-        }
+        // Never IP/email-merge: shared office IPs hid other actives and other visitors'
+        // still-on-site closed chats. A closed row only folds into the same visitor.
         if (uid) keys.push('uid:' + uid);
         if (vid > 0) keys.push('vid:' + vid);
-        if (email && email.indexOf('@') !== -1) keys.push('em:' + email);
-        if (!keys.length) {
-            keys.push('id:' + id);
-        }
+        if (!keys.length) keys.push('id:' + id);
         return keys;
     }
 

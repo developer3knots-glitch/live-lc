@@ -37,23 +37,7 @@ try {
     lc_ensure_ticket_schema();
     $db = lc_db();
 
-    // Open chat assigned to someone else → keep supervising so it stays on the All tab
-    // under "Supervising" until the close button (not only when opened via ?supervise=1).
-    if ($selectedId > 0 && function_exists('lc_record_agent_supervising')) {
-        try {
-            $selStmt = $db->prepare('SELECT status, agent_id FROM conversations WHERE id = ? LIMIT 1');
-            $selStmt->execute([$selectedId]);
-            $selRow = $selStmt->fetch(PDO::FETCH_ASSOC) ?: null;
-            $selAgent = (int) ($selRow['agent_id'] ?? 0);
-            if ($selRow
-                && ($selRow['status'] ?? '') === 'active'
-                && $selAgent > 0
-                && $selAgent !== $agentId) {
-                lc_record_agent_supervising($selectedId, $agentId);
-            }
-        } catch (Throwable $e) {
-        }
-    }
+    // Supervising is recorded only by the explicit Supervise action (agent-supervise.php / ?supervise=1).
 
     // Search finds any status (incl. closed) by name / email / phone / ticket
     $inboxTab = ($searchQ !== '') ? 'search' : $tab;

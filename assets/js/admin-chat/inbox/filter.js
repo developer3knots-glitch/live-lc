@@ -1,9 +1,10 @@
 /**
  * admin-chat/inbox/filter.js — Single source of truth for tab membership.
  *
- * All: every live chat (waiting/active/supervised) + closed only while browsing.
+ * All: waiting + mine + explicitly supervised + (admin) every other active
+ *      + closed only while the visitor is still on the site.
  * My chats (active): mine only.
- * Unassigned (waiting): unassigned only.
+ * Unassigned (waiting): status waiting only — the "N incoming" badge counts the same.
  *
  * Live rows are never purged from memory on presence flicker.
  */
@@ -20,9 +21,14 @@
 
     function conversationIsUnassigned(c) {
         if (!c) return false;
-        var status = String(c.status || '');
+        return String(c.status || '') === 'waiting';
+    }
+
+    /** Another agent's (or an orphaned) active chat: admins always, agents only after Supervise. */
+    function otherActiveVisibleOnAll(c) {
+        if (isAdmin) return true;
         var assignedId = parseInt(c.agent_id, 10) || 0;
-        return status === 'waiting' || (status === 'active' && assignedId === 0);
+        return assignedId > 0 && !!c.is_supervising;
     }
 
     /**
@@ -51,8 +57,10 @@
             return conversationIsUnassigned(c);
         }
         if (tab === 'all') {
-            // Live queue is sacred — never hide active / waiting / supervised actives.
-            if (inboxStatusIsLive(status)) return true;
+            if (status === 'waiting') return true;
+            if (status === 'active') {
+                return conversationAssignedToMe(c) || otherActiveVisibleOnAll(c);
+            }
             if (status !== 'closed') return true;
             return closedRowStillBrowsing(c);
         }

@@ -91,9 +91,9 @@ function lc_agent_inbox_sql(array $agent, string $tab, string $alias = 'c'): arr
         }
 
         if ($tab === 'waiting') {
-            // Unassigned / incoming only. Supervised chats live on the All tab.
+            // Unassigned = waiting only; the "N incoming" badge counts the same set.
             return [
-                "({$a}.status = 'waiting' OR ({$a}.status = 'active' AND ({$a}.agent_id IS NULL OR {$a}.agent_id = 0)))" . $accountFilter,
+                "{$a}.status = 'waiting'" . $accountFilter,
                 $accountParams,
             ];
         }
@@ -117,7 +117,7 @@ function lc_agent_inbox_sql(array $agent, string $tab, string $alias = 'c'): arr
         }
 
         return [
-            "(({$a}.status = 'active' AND {$a}.agent_id = ?) OR {$a}.status = 'waiting' OR ({$a}.status = 'active' AND ({$a}.agent_id IS NULL OR {$a}.agent_id = 0)) OR ({$a}.status = 'active' AND {$a}.agent_id != ? AND {$a}.id IN (SELECT conversation_id FROM conversation_supervisors WHERE agent_id = ? AND dismissed_at IS NULL)) OR {$closedBrowsing})" . $accountFilter,
+            "(({$a}.status = 'active' AND {$a}.agent_id = ?) OR {$a}.status = 'waiting' OR ({$a}.status = 'active' AND {$a}.agent_id != ? AND {$a}.id IN (SELECT conversation_id FROM conversation_supervisors WHERE agent_id = ? AND dismissed_at IS NULL)) OR {$closedBrowsing})" . $accountFilter,
             array_merge([$agentId, $agentId, $agentId], $accountParams),
         ];
     }
@@ -135,9 +135,9 @@ function lc_agent_inbox_sql(array $agent, string $tab, string $alias = 'c'): arr
     }
 
     if ($tab === 'waiting') {
-        // Unassigned / incoming only. Supervised chats live on the All tab.
+        // Unassigned = waiting only; the "N incoming" badge counts the same set.
         return [
-            "({$a}.status = 'waiting' OR ({$a}.status = 'active' AND ({$a}.agent_id IS NULL OR {$a}.agent_id = 0)))" . $extra,
+            "{$a}.status = 'waiting'" . $extra,
             $extraParams,
         ];
     }
@@ -159,7 +159,7 @@ function lc_agent_inbox_sql(array $agent, string $tab, string $alias = 'c'): arr
     }
 
     return [
-        "(({$a}.status = 'active' AND {$a}.agent_id = ?) OR {$a}.status = 'waiting' OR ({$a}.status = 'active' AND ({$a}.agent_id IS NULL OR {$a}.agent_id = 0)) OR ({$a}.status = 'active' AND {$a}.agent_id != ? AND {$a}.id IN (SELECT conversation_id FROM conversation_supervisors WHERE agent_id = ? AND dismissed_at IS NULL)) OR {$closedBrowsing})" . $extra,
+        "(({$a}.status = 'active' AND {$a}.agent_id = ?) OR {$a}.status = 'waiting' OR ({$a}.status = 'active' AND {$a}.agent_id != ? AND {$a}.id IN (SELECT conversation_id FROM conversation_supervisors WHERE agent_id = ? AND dismissed_at IS NULL)) OR {$closedBrowsing})" . $extra,
         array_merge([$agentId, $agentId, $agentId], $extraParams),
     ];
 }

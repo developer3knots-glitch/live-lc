@@ -46,7 +46,7 @@
             // Only true Supervise flag — selecting a row must not reshuffle sections (blink).
             var isSupervised = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId
                 && !!c.is_supervising;
-            if (c.status === 'waiting' || (c.status === 'active' && assignedId === 0)) {
+            if (c.status === 'waiting') {
                 unassigned.push(c.id);
             } else if (c.status === 'closed') {
                 closed.push(c.id + (closedRowStillBrowsing(c) ? '' : 'L'));
@@ -79,7 +79,7 @@
             var isMine = c.status === 'active' && assignedId === myAgentId;
             var isSupervised = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId
                 && !!c.is_supervising;
-            if (c.status === 'waiting' || (c.status === 'active' && assignedId === 0)) {
+            if (c.status === 'waiting') {
                 unassigned.push(c);
             } else if (c.status === 'closed') {
                 // Search lists every closed match together; All splits browsing vs the open left one.

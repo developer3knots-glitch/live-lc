@@ -1,9 +1,10 @@
 <?php
 /** Split from ip-resume.php part 5 */
-function lc_inbox_identity_key(array $row): string
+function lc_inbox_identity_key(array $row, bool $closedByVisitor = false): string
 {
     $status = (string) ($row['status'] ?? '');
-    $live = $status === 'waiting' || $status === 'active';
+    // Inbox closed rows are "still on site" chats — one per visitor, never merged across a shared IP.
+    $live = $status === 'waiting' || $status === 'active' || $closedByVisitor;
     $uid = trim((string) ($row['visitor_uid'] ?? ''));
     $email = function_exists('lc_normalize_visitor_email')
         ? lc_normalize_visitor_email((string) ($row['visitor_email'] ?? ''))
@@ -55,7 +56,7 @@ function lc_inbox_row_rank(array $row): array
     return [$statusRank, -$ts, -$id];
 }
 
-function lc_dedupe_inbox_conversations_by_ip(array $conversations): array
+function lc_dedupe_inbox_conversations_by_ip(array $conversations, bool $closedByVisitor = false): array
 {
     if ($conversations === []) {
         return [];
@@ -69,7 +70,7 @@ function lc_dedupe_inbox_conversations_by_ip(array $conversations): array
         }
         $status = (string) ($row['status'] ?? '');
         $live = $status === 'waiting' || $status === 'active';
-        $key = lc_inbox_identity_key($row);
+        $key = lc_inbox_identity_key($row, $closedByVisitor);
         if (!isset($best[$key])) {
             $best[$key] = $row;
             continue;

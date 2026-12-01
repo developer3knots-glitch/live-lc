@@ -37,10 +37,6 @@
                 // so the center pane does not flash empty "Select a chat".
                 if ($extra) {
                     $conversations[] = $extra;
-                    $extraAgent = (int) ($extra['agent_id'] ?? 0);
-                    if ($extraAgent > 0 && $extraAgent !== $agentId && ($extra['status'] ?? '') === 'active') {
-                        $supervisedConvIds[$selectedId] = true;
-                    }
                 }
             } catch (Throwable $e) {
             }
@@ -67,7 +63,7 @@
 
     // One row per public IP (active preferred); different IPs stay separate
     if (function_exists('lc_dedupe_inbox_conversations_by_ip')) {
-        $conversations = lc_dedupe_inbox_conversations_by_ip($conversations);
+        $conversations = lc_dedupe_inbox_conversations_by_ip($conversations, true);
     }
 
     // Mark blocked IPs so the inbox can show a BLOCKED badge
@@ -99,13 +95,34 @@
         lc_mark_inbox_messages_delivered($deliverIds);
     }
 
-    $agentBrandId = lc_agent_brand_id($agent);
-    $accountId = lc_agent_account_id($agent);
+    // "N incoming" = exactly the Unassigned tab: same scope SQL, blocked IPs hidden like the list.
+    $waitingCount = 0;
+    try {
+        [$wWhere, $wParams] = lc_agent_inbox_sql($agent, 'waiting', 'c');
+        $wStmt = $db->prepare("SELECT v.ip_address FROM conversations c JOIN visitors v ON v.id = c.visitor_id WHERE {$wWhere}");
+        $wStmt->execute($wParams);
+        foreach ($wStmt->fetchAll(PDO::FETCH_COLUMN) as $wIp) {
+            $wIp = trim((string) $wIp);
+            if ($wIp !== '') {
+                if (!array_key_exists($wIp, $blockedIpCache)) {
+                    $blockedIpCache[$wIp] = function_exists('lc_is_ip_blocked')
+                        ? lc_is_ip_blocked($wIp, $accountIdForBlock > 0 ? $accountIdForBlock : null)
+                        : false;
+                }
+                if (!empty($blockedIpCache[$wIp])) {
+                    continue;
+                }
+            }
+            $waitingCount++;
+        }
+    } catch (Throwable $e) {
+        $waitingCount = lc_waiting_count(lc_agent_brand_id($agent), lc_agent_account_id($agent));
+    }
 
     lc_json([
         'success' => true,
         'conversations' => $conversations,
-        'waiting_count' => lc_waiting_count($agentBrandId, $accountId),
+        'waiting_count' => $waitingCount,
         'unread_total' => lc_unread_count_for_agent($agentId),
     ]);
 } catch (Throwable $e) {

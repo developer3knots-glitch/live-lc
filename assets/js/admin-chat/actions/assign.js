@@ -128,6 +128,39 @@
             takeoverSelectedChat();
         });
     }
+
+    /** Explicit Supervise — the only way another agent's chat lands under "Supervising". */
+    function startSupervisingSelected() {
+        var cid = parseInt(selectedId, 10) || 0;
+        if (!cid) return;
+        if (superviseStartBtn) superviseStartBtn.disabled = true;
+        fetch(base + '/api/agent-supervise.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ conversation_id: cid })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (superviseStartBtn) superviseStartBtn.disabled = false;
+            if (!data || !data.success) {
+                alert((data && data.error) || 'Could not start supervising');
+                return;
+            }
+            lastConversations = (lastConversations || []).map(function (row) {
+                return (parseInt(row.id, 10) || 0) === cid ? Object.assign({}, row, { is_supervising: true }) : row;
+            });
+            if ((parseInt(selectedId, 10) || 0) === cid) {
+                renderThreadUi('supervise started', { is_supervising: true });
+            }
+            paintConversationList(filterConversations(lastConversations));
+        }).catch(function () {
+            if (superviseStartBtn) superviseStartBtn.disabled = false;
+            alert('Could not start supervising');
+        });
+    }
+
+    if (superviseStartBtn) {
+        superviseStartBtn.addEventListener('click', startSupervisingSelected);
+    }
     if (superviseMenuToggle && superviseMenuPanel) {
         superviseMenuToggle.addEventListener('click', function (e) {
             e.stopPropagation();

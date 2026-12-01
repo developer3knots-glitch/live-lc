@@ -66,10 +66,11 @@
             html += '<span class="lc-chat-item-ticket" title="Support ticket">' + esc(c.reference) + '</span>';
         }
         html += '</div></div>';
-        if (status !== 'closed') {
-            var rowAssignedId = parseInt(c.agent_id || 0, 10);
-            var rowIsSupervised = status === 'active' && rowAssignedId > 0 && rowAssignedId !== myAgentId
-                && !!c.is_supervising;
+        var rowAssignedId = parseInt(c.agent_id || 0, 10);
+        var rowIsOthers = status === 'active' && rowAssignedId > 0 && rowAssignedId !== myAgentId;
+        // Another agent's chat: only an explicit supervision can be stopped from here.
+        if (status !== 'closed' && (!rowIsOthers || c.is_supervising)) {
+            var rowIsSupervised = rowIsOthers && !!c.is_supervising;
             var closeTitle = rowIsSupervised ? 'Stop supervising' : 'Close chat';
             html += '<button type="button" class="lc-chat-item-close" data-close-id="' + esc(String(c.id)) + '"' +
                 ' title="' + esc(closeTitle) + '" aria-label="' + esc(closeTitle) + '"><i class="ti ti-x" aria-hidden="true"></i></button>';

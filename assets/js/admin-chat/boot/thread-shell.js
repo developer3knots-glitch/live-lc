@@ -52,7 +52,22 @@
     var superviseMenuPanel = document.getElementById('lc-supervise-menu-panel');
     var superviseMinimizeBtn = document.getElementById('lc-supervise-minimize-btn');
     var superviseChip = document.getElementById('lc-supervise-chip');
+    var superviseStartBtn = document.getElementById('lc-supervise-start-btn');
+    var superviseBadgeEl = document.getElementById('lc-supervise-badge');
+    var superviseBadgeTextEl = document.getElementById('lc-supervise-badge-text');
+    var superviseChipTextEl = document.getElementById('lc-supervise-chip-text');
     var SUPERVISE_MIN_KEY = 'lc_supervise_bar_minimized';
+
+    /** Viewing another agent's chat vs explicitly supervising it (only the latter lists it under Supervising). */
+    function setSuperviseBarSupervising(on) {
+        var label = on ? 'Supervising' : 'Viewing';
+        if (superviseBadgeTextEl) superviseBadgeTextEl.textContent = label;
+        if (superviseChipTextEl) superviseChipTextEl.textContent = label;
+        if (superviseBadgeEl) {
+            superviseBadgeEl.title = on ? 'You are supervising this chat' : 'Viewing another agent\'s chat';
+        }
+        if (superviseStartBtn) superviseStartBtn.hidden = !!on;
+    }
 
     function setSuperviseAgentLabel(name) {
         var label = name || 'Agent';

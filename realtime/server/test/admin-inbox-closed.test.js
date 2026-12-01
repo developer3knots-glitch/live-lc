@@ -20,6 +20,7 @@ function load(state) {
   const ctx = Object.assign({
     selectedId: 0,
     myAgentId: 3,
+    isAdmin: false,
     currentTab: 'all',
     inboxSearch: '',
     lastPresenceStatusKey: '',

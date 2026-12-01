@@ -78,6 +78,7 @@ function load(state) {
     superviseMenuPanel: null,
     superviseMinimizeBtn: null,
     superviseChip: null,
+    superviseStartBtn: el({ hidden: true }),
     messagesEl: { querySelectorAll: function () { return lines; }, querySelector: function () { return null; } },
     Promise: Promise,
     setTimeout: setTimeout,
@@ -98,6 +99,7 @@ function load(state) {
   ctx.syncBrowserState = function () {};
   ctx.setSuperviseAgentLabel = function () {};
   ctx.restoreSuperviseBarMinimized = function () {};
+  ctx.setSuperviseBarSupervising = function (on) { ctx.superviseStartBtn.hidden = !!on; };
   ctx.resetPollTimers = function () { ctx.__pollResets = (ctx.__pollResets || 0) + 1; };
   ctx.stopOwnTyping = function () { ctx.__typingStops = (ctx.__typingStops || 0) + 1; };
   ctx.closeSuperviseMenu = function () {};
@@ -186,7 +188,7 @@ test('visitor requeue → unassigned: Assign bar, compose locked, no Open', asyn
 
 test('supervise → take over returns compose to Reply; repeated polls do not churn', () => {
   const w = load();
-  w.ctx.lastConversations = [{ id: 3295, status: 'active', agent_id: 9 }];
+  w.ctx.lastConversations = [{ id: 3295, status: 'active', agent_id: 9, is_supervising: true }];
   w.ctx.renderThreadUi('opened');
   assert.equal(w.ctx.threadUi.mode, 'supervise');
   assert.equal(w.ctx.composeMode, 'note');
@@ -205,9 +207,24 @@ test('supervise → take over returns compose to Reply; repeated polls do not ch
   assert.equal(w.els['lc-close-chat'].innerHTML.indexOf('Close chat') >= 0, true);
 });
 
+test('opening another agent\'s chat only views it until Supervise is clicked', () => {
+  const w = load();
+  w.ctx.lastConversations = [{ id: 3295, status: 'active', agent_id: 9 }];
+  w.ctx.renderThreadUi('opened');
+  assert.equal(w.ctx.threadUi.mode, 'supervise');
+  assert.equal(w.ctx.lastConversations[0].is_supervising, undefined, 'viewing must not flag the inbox row');
+  assert.equal(w.ctx.superviseStartBtn.hidden, false);
+  assert.equal(w.els['lc-close-chat'].innerHTML.indexOf('Stop supervising'), -1);
+
+  w.ctx.lastConversations = [{ id: 3295, status: 'active', agent_id: 9, is_supervising: true }];
+  w.ctx.renderThreadUi('supervise started', { is_supervising: true });
+  assert.equal(w.ctx.superviseStartBtn.hidden, true);
+  assert.equal(w.els['lc-close-chat'].innerHTML.indexOf('Stop supervising') >= 0, true);
+});
+
 test('supervise label is restored when the supervised chat closes', () => {
   const w = load({ lastPresenceStatusKey: 'left' });
-  w.ctx.lastConversations = [{ id: 3295, status: 'active', agent_id: 9 }];
+  w.ctx.lastConversations = [{ id: 3295, status: 'active', agent_id: 9, is_supervising: true }];
   w.ctx.renderThreadUi('opened');
   w.ctx.lastConversations = [closedRow()];
   w.ctx.renderThreadUi('closed by agent', { status: 'closed', agent_id: 0, closed_by: 'agent' });

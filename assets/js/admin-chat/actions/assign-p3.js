@@ -104,33 +104,29 @@
             isSupervising = true;
             chatTransferredAway = false;
             setUnassignedMode(false);
-            // Keep every supervised chat on the All tab until its close button
-            if (currentTab !== 'all') {
-                currentTab = 'all';
-                document.querySelectorAll('.lc-chat-tab').forEach(function (t) {
-                    t.classList.toggle('active', t.dataset.tab === 'all');
-                });
-                syncBrowserState(selectedId, currentTab);
-            }
-            if (c) {
-                c.is_supervising = true;
-            }
-            lastConversations = (lastConversations || []).map(function (row) {
-                if ((parseInt(row.id, 10) || 0) !== (parseInt(c && c.id, 10) || selectedId)) {
-                    return row;
-                }
-                return Object.assign({}, row, { is_supervising: true });
-            });
+            // Opening only views; the inbox row is flagged by the explicit Supervise button.
+            var supervisedRow = !!c.is_supervising;
+            var barWasViewing = !!(superviseStartBtn && !superviseStartBtn.hidden);
             if (superviseBar) {
                 superviseBar.hidden = false;
                 setSuperviseAgentLabel(c.agent_name || 'Agent');
-                restoreSuperviseBarMinimized();
+                setSuperviseBarSupervising(supervisedRow);
+                if (!supervisedRow) {
+                    // Keep the Supervise button reachable — never start minimized into the chip.
+                    superviseBar.classList.remove('is-minimized');
+                    if (superviseChip) superviseChip.hidden = true;
+                } else if (enteringSupervise || barWasViewing) {
+                    restoreSuperviseBarMinimized();
+                }
             }
             setTakeoverMenuVisible(true);
             var moreCloseBtn = document.getElementById('lc-close-chat');
-            if (moreCloseBtn && moreCloseBtn.dataset.superviseLabel !== '1') {
-                moreCloseBtn.dataset.superviseLabel = '1';
-                moreCloseBtn.innerHTML = '<i class="ti ti-x"></i> Stop supervising';
+            var wantSuperviseLabel = supervisedRow ? '1' : '0';
+            if (moreCloseBtn && moreCloseBtn.dataset.superviseLabel !== wantSuperviseLabel) {
+                moreCloseBtn.dataset.superviseLabel = wantSuperviseLabel;
+                moreCloseBtn.innerHTML = supervisedRow
+                    ? '<i class="ti ti-x"></i> Stop supervising'
+                    : '<i class="ti ti-x"></i> Close chat';
             }
             // Enable before setComposeMode — it only rewrites the placeholder on an enabled input.
             replyInput.disabled = false;

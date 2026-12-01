@@ -214,13 +214,16 @@ require __DIR__ . '/includes/header.php';
 
                 <div class="lc-supervise-bar" id="lc-supervise-bar" hidden>
                     <div class="lc-supervise-bar-compact" id="lc-supervise-bar-main">
-                        <span class="lc-supervise-badge" title="You are supervising this chat">
-                            <i class="ti ti-shield-check"></i> Supervising
+                        <span class="lc-supervise-badge" id="lc-supervise-badge" title="You are supervising this chat">
+                            <i class="ti ti-shield-check"></i> <span id="lc-supervise-badge-text">Supervising</span>
                         </span>
                         <span class="lc-supervise-bar-agent" id="lc-supervise-agent-label">
                             <strong id="lc-supervise-agent-name">Agent</strong>
                         </span>
                         <div class="lc-supervise-bar-actions">
+                            <button type="button" class="lc-supervise-start-btn" id="lc-supervise-start-btn" hidden title="Keep this chat under Supervising on the All tab">
+                                <i class="ti ti-shield-check"></i> Supervise
+                            </button>
                             <div class="lc-supervise-menu" id="lc-supervise-menu">
                                 <button type="button" class="lc-supervise-menu-btn" id="lc-supervise-menu-toggle" aria-expanded="false" aria-haspopup="true" title="Supervise actions">
                                     <i class="ti ti-dots"></i>
@@ -239,7 +242,7 @@ require __DIR__ . '/includes/header.php';
                     </div>
                     <button type="button" class="lc-supervise-chip" id="lc-supervise-chip" hidden title="Expand supervise mode">
                         <i class="ti ti-shield-check"></i>
-                        <span>Supervising</span>
+                        <span id="lc-supervise-chip-text">Supervising</span>
                         <i class="ti ti-chevron-down"></i>
                     </button>
                 </div>
