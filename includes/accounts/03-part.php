@@ -5,18 +5,9 @@ function lc_ensure_agent_workspace(array $agent): array
     try {
         lc_ensure_accounts_schema();
         $accountId = isset($agent['account_id']) ? (int) $agent['account_id'] : 0;
+        // Admins added from the Team page belong to that workspace — only accountless
+        // (pre-workspace) admins get a workspace of their own below.
         if ($accountId > 0) {
-            if (($agent['role'] ?? '') === 'admin') {
-                $stmt = lc_db()->prepare('SELECT owner_agent_id FROM accounts WHERE id = ? LIMIT 1');
-                $stmt->execute([$accountId]);
-                $ownerId = (int) $stmt->fetchColumn();
-                if ($ownerId > 0 && $ownerId !== (int) $agent['id']) {
-                    $newId = lc_create_workspace_for_existing_agent($agent);
-                    if ($newId > 0) {
-                        $agent['account_id'] = $newId;
-                    }
-                }
-            }
             return $agent;
         }
 

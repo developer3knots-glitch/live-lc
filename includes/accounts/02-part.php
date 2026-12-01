@@ -103,18 +103,11 @@ function lc_repair_non_owner_admin_workspaces(): void
 
     try {
         $pdo = lc_db();
-        $admins = $pdo->query("SELECT id, name, email, account_id FROM agents WHERE role = 'admin' AND is_active = 1")->fetchAll();
+        // Legacy admins left without a workspace by the single-tenant → accounts migration.
+        // Admins that already belong to a workspace (owner or Team-page admin) stay put.
+        $admins = $pdo->query("SELECT id, name, email, account_id FROM agents WHERE role = 'admin' AND is_active = 1 AND (account_id IS NULL OR account_id = 0)")->fetchAll();
         foreach ($admins as $admin) {
             try {
-                $accountId = isset($admin['account_id']) ? (int) $admin['account_id'] : 0;
-                if ($accountId > 0) {
-                    $stmt = $pdo->prepare('SELECT owner_agent_id FROM accounts WHERE id = ? LIMIT 1');
-                    $stmt->execute([$accountId]);
-                    $ownerId = (int) $stmt->fetchColumn();
-                    if ($ownerId === (int) $admin['id']) {
-                        continue;
-                    }
-                }
                 lc_create_workspace_for_existing_agent($admin);
             } catch (Throwable $e) {
             }
