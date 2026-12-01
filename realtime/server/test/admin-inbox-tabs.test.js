@@ -84,6 +84,18 @@ test('viewing another agent\'s chat keeps it listed but not under Supervising', 
   assert.match(html, /Active \(1\)[\s\S]*Other agents[\s\S]*\[3\]/);
 });
 
+test('open closed chat is not listed under Unassigned or My chats (screenshot), still on All', () => {
+  const ctx = load({ selectedId: 7 });
+  assert.deepEqual(ids(ctx, 'waiting'), [1]);
+  assert.deepEqual(ids(ctx, 'active'), [2]);
+  assert.ok(ids(ctx, 'all').includes(7));
+});
+
+test('open chat owned by another agent is not listed under Unassigned', () => {
+  const ctx = load({ selectedId: 3 });
+  assert.deepEqual(ids(ctx, 'waiting'), [1]);
+});
+
 test('active with no agent is not in the Unassigned section', () => {
   const ctx = load({ isAdmin: true });
   const html = ctx.buildInboxHtml(ctx.filterConversations(rows()));

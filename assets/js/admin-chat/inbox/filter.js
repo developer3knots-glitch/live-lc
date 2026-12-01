@@ -85,11 +85,13 @@
     }
 
     function filterConversations(list) {
-        // Selected thread always stays visible so close/left never blanks the open pane.
+        // All / search keep the open thread listed so close/left never blanks it there.
+        // Unassigned and My chats list strictly their own rows; the open pane stays open.
+        var keepSelected = currentTab === 'all' || !!inboxSearch;
         list = (list || []).filter(function (c) {
             if (!c) return false;
             var id = parseInt(c.id, 10) || 0;
-            if (selectedId && id === selectedId) {
+            if (keepSelected && selectedId && id === selectedId) {
                 return true;
             }
             if (!inboxSearch && !conversationMatchesTab(c, currentTab)) {
