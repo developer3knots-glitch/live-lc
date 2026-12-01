@@ -411,7 +411,9 @@ try {
         $startedRaw = trim((string) ($row['visit_started_at'] ?? ''));
         $startedTs = $startedRaw !== '' ? strtotime($startedRaw . ' UTC') : false;
         $endTs = time();
-        if (!$onSite) {
+        // Chat still open but the visitor closed the site: clock stops at the leave.
+        $visitorGone = $onSite && $status !== 'browsing' && ($leftSite || $since > $onlineSec);
+        if (!$onSite || $visitorGone) {
             $endRaw = !empty($row['left_site_at']) ? (string) $row['left_site_at'] : (string) ($row['last_seen'] ?? '');
             $parsedEnd = $endRaw !== '' ? strtotime($endRaw . ' UTC') : false;
             if ($parsedEnd !== false) {
@@ -474,7 +476,7 @@ try {
         if ($status === 'queued') {
             $activity = 'Incoming chat';
         } elseif ($status === 'chatting') {
-            $activity = 'Chatting';
+            $activity = $visitorGone ? 'Chatting (left website)' : 'Chatting';
         } elseif ($status === 'browsing') {
             $activity = $tabHidden ? 'Browsing (tab in background)' : 'Browsing';
         }
@@ -550,6 +552,7 @@ try {
             'is_supervising' => $conversationId !== null && isset($supervisedIds[(int) $conversationId]),
             'brand_name' => (string) ($row['brand_name'] ?? ''),
             'time_on_pages_seconds' => $timeSec,
+            'visitor_left' => $visitorGone,
             'time_on_pages_label' => lc_format_duration_label($timeSec) ?: '0s',
             'last_seen' => !empty($row['last_seen']) ? lc_to_iso8601($row['last_seen']) : null,
             'returning' => lc_traffic_visitor_is_returning($row),

@@ -63,6 +63,9 @@
     } else {
         register_shutdown_function($runAfter);
     }
+    if (function_exists('lc_realtime_publish_incoming_chat')) {
+        lc_realtime_publish_incoming_chat($conversationId, ['allow_active' => true, 'notify' => false, 'is_incoming' => false]);
+    }
 
     lc_json([
         'success' => true,

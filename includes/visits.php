@@ -7,12 +7,13 @@
  * log replay, beacon + WS both landing) never creates a second row.
  *
  * A new visit starts on: first event for this browser, a different IP,
- * 30 minutes without activity, or a return more than 5 minutes after the
+ * 30 minutes without activity, or a return more than a minute after the
  * visit ended. Each browser (visitor_uid) is its own visit, even on one IP.
  */
 
 const LC_VISIT_IDLE_SECONDS = 1800;
-const LC_VISIT_REOPEN_SECONDS = 300;
+/** Reload / slow page hop. Same rule as the Traffic clock (lc_mark_visitor_on_site). */
+const LC_VISIT_REOPEN_SECONDS = 60;
 /** Node reports live visitors every 60 s; a visit with no report for this long ended. */
 const LC_VISIT_ALIVE_TIMEOUT_SECONDS = 180;
 
@@ -337,6 +338,68 @@ function lc_visits_mark_alive(PDO $db, array $uidsByBrand): int
             $upd->execute($visitIds);
             $touched += $upd->rowCount();
         }
+    }
+    return $touched;
+}
+
+/**
+ * Same alive report keeps the Traffic page's visitors.last_seen fresh, so a
+ * visitor reading one page for minutes stays online without any browser ping.
+ * Visitors marked Left are not touched (Node reports their return separately).
+ *
+ * @param array<int, string[]> $uidsByBrand brand_id → visitor_uids
+ */
+function lc_visits_touch_online(PDO $db, array $uidsByBrand): int
+{
+    $uids = [];
+    foreach ($uidsByBrand as $list) {
+        foreach ((array) $list as $u) {
+            $u = trim((string) $u);
+            if ($u !== '' && strlen($u) <= 80) {
+                $uids[$u] = true;
+            }
+        }
+    }
+    $touched = 0;
+    foreach (array_chunk(array_keys($uids), 500) as $chunk) {
+        $ph = implode(',', array_fill(0, count($chunk), '?'));
+        try {
+            $stmt = $db->prepare("
+                UPDATE visitors SET last_seen = UTC_TIMESTAMP()
+                WHERE visitor_uid IN ({$ph}) AND left_site_at IS NULL
+            ");
+            $stmt->execute($chunk);
+            $touched += $stmt->rowCount();
+        } catch (Throwable $e) {
+            error_log('lc_visits_touch_online: ' . $e->getMessage());
+        }
+    }
+    return $touched;
+}
+
+/**
+ * Live sockets keep the Traffic row online (visitors.last_seen) without any browser
+ * heartbeat. Visitors marked Left are not touched — their return is its own event.
+ *
+ * @param array<int, string[]> $uidsByBrand brand_id → visitor_uids
+ */
+function lc_visits_touch_visitors_seen(PDO $db, array $uidsByBrand): int
+{
+    $uids = [];
+    foreach ($uidsByBrand as $list) {
+        foreach ((array) $list as $u) {
+            $u = trim((string) $u);
+            if ($u !== '' && strlen($u) <= 80) {
+                $uids[$u] = true;
+            }
+        }
+    }
+    $touched = 0;
+    foreach (array_chunk(array_keys($uids), 500) as $chunk) {
+        $ph = implode(',', array_fill(0, count($chunk), '?'));
+        $stmt = $db->prepare("UPDATE visitors SET last_seen = UTC_TIMESTAMP() WHERE visitor_uid IN ({$ph}) AND left_site_at IS NULL");
+        $stmt->execute($chunk);
+        $touched += $stmt->rowCount();
     }
     return $touched;
 }

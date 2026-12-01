@@ -80,18 +80,9 @@
             var nameEl = document.querySelector('.lc-agent-name');
             agentName = nameEl ? String(nameEl.textContent || '').trim() : '';
         }
-        var target = null;
-        allVisitors.forEach(function (row) {
-            if ((parseInt(row.visitor_id, 10) || 0) === visitorId) target = row;
-        });
-        var ip = target && target.ip ? String(target.ip) : '';
-        var brandId = target ? (parseInt(target.brand_id, 10) || 0) : 0;
+        // Only this visitor's row: another device on the same IP is its own visit.
         allVisitors = allVisitors.map(function (row) {
-            var sameVisitor = (parseInt(row.visitor_id, 10) || 0) === visitorId;
-            var rowBrand = parseInt(row.brand_id, 10) || 0;
-            var sameIpSameBrand = ip !== '' && brandId > 0 && rowBrand === brandId
-                && String(row.ip || '') === ip && row.status === 'browsing';
-            if (!sameVisitor && !sameIpSameBrand) return row;
+            if ((parseInt(row.visitor_id, 10) || 0) !== visitorId) return row;
             return Object.assign({}, row, {
                 status: 'chatting',
                 activity_label: 'Chatting',

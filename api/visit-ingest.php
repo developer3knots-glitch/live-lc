@@ -31,6 +31,9 @@ try {
     $db = lc_db();
     $result = lc_visits_ingest($db, $events);
     $touched = $alive ? lc_visits_mark_alive($db, $alive) : 0;
+    if ($alive) {
+        lc_visits_touch_visitors_seen($db, $alive);
+    }
     $swept = !empty($input['sweep']) ? lc_visits_sweep_stale($db) : 0;
     lc_json([
         'success' => true,

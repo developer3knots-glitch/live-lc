@@ -16,7 +16,8 @@ const VISITS_UPLOAD_MS = envInt('LC_VISITS_UPLOAD_MS', 1000);
 const VISITS_BATCH_MAX = envInt('LC_VISITS_BATCH_MAX', 500);
 /** Past this many unsent events we stop acking; browsers keep them and retry. */
 const VISITS_QUEUE_MAX = envInt('LC_VISITS_QUEUE_MAX', 50000);
-const VISITS_ALIVE_MS = envInt('LC_VISITS_ALIVE_MS', 60000);
+/** Also keeps Traffic's last_seen fresh — must stay well under its 120 s online window. */
+const VISITS_ALIVE_MS = envInt('LC_VISITS_ALIVE_MS', 45000);
 /** Last socket gone this long → visit_end (same-site navigation reconnects well inside it). */
 const VISITS_END_GRACE_MS = envInt('LC_VISITS_END_GRACE_MS', 60000);
 const VISITS_SEGMENT_MAX_LINES = 5000;

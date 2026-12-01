@@ -87,7 +87,8 @@
         }
 
         if (function_exists('lc_realtime_publish_traffic')) {
-            lc_realtime_publish_traffic($brandId, 'chatting', [
+            $clock = function_exists('lc_traffic_visit_clock') ? lc_traffic_visit_clock($visitorId) : [];
+            lc_realtime_publish_traffic($brandId, 'chatting', $clock + [
                 'visitor_id' => $visitorId,
                 'visitor_uid' => $visitorUid,
                 'conversation_id' => $convId,

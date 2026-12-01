@@ -82,6 +82,9 @@ function lc_apply_inactivity_to_conversation(int $conversationId, ?array $conv =
                     'agent_id' => 0,
                 ]);
             }
+            if (function_exists('lc_realtime_publish_traffic_chat_ended')) {
+                lc_realtime_publish_traffic_chat_ended($conversationId, 'inactivity');
+            }
             return 'closed';
         }
 

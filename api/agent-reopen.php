@@ -117,6 +117,9 @@ if (function_exists('lc_realtime_publish_inbox')) {
         'status' => 'active',
     ]);
 }
+if (function_exists('lc_realtime_publish_incoming_chat')) {
+    lc_realtime_publish_incoming_chat($conversationId, ['allow_active' => true, 'notify' => false, 'is_incoming' => false]);
+}
 
 $out = [
     'success' => true,

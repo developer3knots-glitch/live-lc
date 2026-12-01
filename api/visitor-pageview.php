@@ -245,7 +245,8 @@ try {
             }
         }
         if (function_exists('lc_realtime_publish_traffic')) {
-            lc_realtime_publish_traffic($brandId, 'left', [
+            $clock = function_exists('lc_traffic_visit_clock') ? lc_traffic_visit_clock($visitorId) : [];
+            lc_realtime_publish_traffic($brandId, 'left', $clock + [
                 'visitor_id' => $visitorId,
                 'visitor_uid' => $visitorUid,
                 'notify' => true,
@@ -350,7 +351,8 @@ try {
                 $publishIp = $keptIp;
             }
         }
-        lc_realtime_publish_traffic($brandId, 'browsing', [
+        $clock = function_exists('lc_traffic_visit_clock') ? lc_traffic_visit_clock($visitorId) : [];
+        lc_realtime_publish_traffic($brandId, 'browsing', $clock + [
             'visitor_id' => $visitorId,
             'visitor_uid' => $visitorUid,
             'name' => $visitorName !== '' ? $visitorName : 'Visitor',

@@ -16,8 +16,11 @@
             lc_json(['success' => true, 'event' => 'presence', 'visitor_presence' => $presence]);
         }
         $leftAt = gmdate('Y-m-d H:i:s');
+        if (function_exists('lc_realtime_publish_traffic_presence')) {
+            lc_realtime_publish_traffic_presence($visitorId, true, $brandId);
+        }
     } elseif ($leftAt && $presenceTs > $prevTs) {
-        // Back on site. Keep the visit clock unless they were gone more than 5 minutes.
+        // Back on site. Keep the visit clock unless they were gone more than a minute.
         if (function_exists('lc_mark_visitor_on_site')) {
             lc_mark_visitor_on_site($visitorId);
         } else {
@@ -25,6 +28,9 @@
                 ->execute([$visitorId]);
         }
         $leftAt = null;
+        if (function_exists('lc_realtime_publish_traffic_presence')) {
+            lc_realtime_publish_traffic_presence($visitorId, false, $brandId);
+        }
     }
 
     if ($chatOpen !== null) {

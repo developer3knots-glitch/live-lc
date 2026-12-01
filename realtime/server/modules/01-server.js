@@ -214,6 +214,10 @@ const visitorSocketGoneLeftTimers = new Map();
 const VISITOR_SOCKET_GONE_LEFT_MS = envInt('LC_SOCKET_GONE_LEFT_MS', 2500);
 /** Longer delay when last presence was away/minimized (mobile background WS drop). */
 const VISITOR_SOCKET_GONE_LEFT_SOFT_MS = envInt('LC_SOCKET_GONE_LEFT_SOFT_MS', 10000);
+/** Browsing visitor (no chat): longest full-page hop / reload we still treat as "still here". */
+const VISITOR_SOCKET_GONE_LEFT_BROWSE_MS = envInt('LC_SOCKET_GONE_LEFT_BROWSE_MS', 15000);
+/** @type {Map<string, {at: number, conversation_id: number}>} uid → Node stamped Left on socket gone */
+const visitorGoneMarked = new Map();
 
 /** Keep compact avatar meta; drop only huge base64 data-URI blobs. */
 function slimAvatarField(value) {

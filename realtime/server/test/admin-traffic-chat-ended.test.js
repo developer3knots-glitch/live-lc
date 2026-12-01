@@ -1,0 +1,137 @@
+'use strict';
+
+/**
+ * Traffic page: chat closed → row leaves "Chatting" from the WS frame alone
+ * (no wait for the 30 s reconcile), and only the right rows change.
+ */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.join(__dirname, '..', '..', '..');
+const src = fs.readFileSync(path.join(ROOT, 'assets/js/admin-traffic/04-admin-traffic.js'), 'utf8')
+  + fs.readFileSync(path.join(ROOT, 'assets/js/admin-traffic/03-admin-traffic.js'), 'utf8');
+
+function extractFn(name) {
+  const start = src.indexOf('function ' + name + '(');
+  assert.ok(start >= 0, 'missing ' + name);
+  let depth = 0;
+  for (let i = src.indexOf('{', start); i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+  }
+  throw new Error('unbalanced ' + name);
+}
+
+function page(tab, rows) {
+  const ctx = {
+    activeTab: tab,
+    allVisitors: rows,
+    allSessionRows: [],
+    seenOnSite: {},
+    frozenSiteTime: {},
+    bodyEl: { dataset: {} },
+    paints: 0,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(['visitorKey', 'rowTimeSeconds', 'stampVisitTimer', 'rowHasOpenChat',
+    'trafficActivityLabel', 'applyChatEndedLocally', 'applyTrafficChangedLocally'].map(extractFn).join('\n')
+    + ';function paintPage() { paints++; } this.apply = applyChatEndedLocally;'
+    + 'this.frame = applyTrafficChangedLocally; this.secs = rowTimeSeconds;', ctx);
+  return ctx;
+}
+
+const chatting = function (extra) {
+  return Object.assign({
+    visitor_id: 1, visitor_uid: 'u1', name: 'Ali', ip: '1.2.3.4', status: 'chatting',
+    activity_label: 'Chatting', conversation_id: 50, chat_url: 'chats.php?id=50', agent_id: 3,
+  }, extra || {});
+};
+
+test('chat ended flips the row to Browsing and keeps name/IP', function () {
+  const ctx = page('all', [chatting()]);
+  assert.equal(ctx.apply({ visitor_uid: 'u1', visitor_id: 1, presence: 'browsing', chat_ended: true, ended_conversation_id: 50 }), true);
+  const row = ctx.allVisitors[0];
+  assert.equal(row.status, 'browsing');
+  assert.equal(row.activity_label, 'Browsing');
+  assert.equal(row.conversation_id, null);
+  assert.equal(row.chat_url, null);
+  assert.equal(row.name, 'Ali');
+  assert.equal(row.ip, '1.2.3.4');
+  assert.equal(ctx.paints, 1);
+});
+
+test('visitor already gone → Left website', function () {
+  const ctx = page('all', [chatting()]);
+  ctx.apply({ visitor_uid: 'u1', presence: 'left', chat_ended: true, ended_conversation_id: 50 });
+  assert.equal(ctx.allVisitors[0].status, 'left');
+});
+
+test('a newer chat on the row is not undone by the old close', function () {
+  const ctx = page('all', [chatting({ conversation_id: 77 })]);
+  assert.equal(ctx.apply({ visitor_uid: 'u1', presence: 'browsing', chat_ended: true, ended_conversation_id: 50 }), false);
+  assert.equal(ctx.allVisitors[0].status, 'chatting');
+});
+
+const browsing = function (extra) {
+  return Object.assign({
+    visitor_id: 5, visitor_uid: 'u5', name: 'Sara', ip: '5.6.7.8', status: 'browsing',
+    activity_label: 'Browsing', conversation_id: null, time_on_pages_seconds: 100,
+  }, extra || {});
+};
+
+test('page hop of a visitor in chat keeps Chatting and the real name', function () {
+  const ctx = page('all', [chatting()]);
+  ctx.frame({ visitor_uid: 'u1', visitor_id: 1, presence: 'browsing', page_path: '/pricing', time_on_pages_seconds: 70 });
+  const row = ctx.allVisitors[0];
+  assert.equal(row.status, 'chatting');
+  assert.equal(row.conversation_id, 50);
+  assert.equal(row.name, 'Ali');
+  assert.equal(row.page_path, '/pricing');
+});
+
+test('visitor in chat closes the site → "Chatting (left website)" and the clock stops', async function () {
+  const ctx = page('all', [chatting({ time_on_pages_seconds: 30 })]);
+  ctx.frame({ visitor_uid: 'u1', presence: 'left', time_on_pages_seconds: 42 });
+  const row = ctx.allVisitors[0];
+  assert.equal(row.status, 'chatting');
+  assert.equal(row.activity_label, 'Chatting (left website)');
+  await new Promise(function (r) { setTimeout(r, 1100); });
+  assert.equal(ctx.secs(row), 42, 'frozen');
+});
+
+test('browsing → left freezes; return as a new visit restarts from 0', async function () {
+  const ctx = page('all', [browsing()]);
+  ctx.frame({ visitor_uid: 'u5', presence: 'left', time_on_pages_seconds: 130 });
+  assert.equal(ctx.allVisitors[0].status, 'left');
+  assert.equal(ctx.secs(ctx.allVisitors[0]), 130);
+  ctx.frame({ visitor_uid: 'u5', presence: 'browsing', time_on_pages_seconds: 0 });
+  const row = ctx.allVisitors[0];
+  assert.equal(row.status, 'browsing');
+  assert.equal(ctx.secs(row), 0);
+  await new Promise(function (r) { setTimeout(r, 1100); });
+  assert.ok(ctx.secs(row) >= 1, 'ticking again');
+});
+
+test('frame without a clock carries the running time on (no jump back)', async function () {
+  const ctx = page('all', [browsing()]);
+  ctx.frame({ visitor_uid: 'u5', presence: 'browsing', time_on_pages_seconds: 100 });
+  await new Promise(function (r) { setTimeout(r, 1100); });
+  ctx.frame({ visitor_uid: 'u5', presence: 'chatting', conversation_id: 9 });
+  const row = ctx.allVisitors[0];
+  assert.equal(row.status, 'chatting');
+  assert.equal(row.conversation_id, 9);
+  assert.equal(row.name, 'Sara', 'slim frame keeps the name');
+  assert.ok(ctx.secs(row) >= 101, 'kept counting from ' + ctx.secs(row));
+});
+
+test('Chatting tab drops the row; other visitors untouched', function () {
+  const other = chatting({ visitor_id: 2, visitor_uid: 'u2', conversation_id: 60 });
+  const ctx = page('chatting', [chatting(), other]);
+  ctx.apply({ visitor_uid: 'u1', presence: 'browsing', chat_ended: true, ended_conversation_id: 50 });
+  assert.equal(ctx.allVisitors.length, 1);
+  assert.equal(ctx.allVisitors[0].visitor_uid, 'u2');
+  assert.equal(ctx.allVisitors[0].status, 'chatting');
+});

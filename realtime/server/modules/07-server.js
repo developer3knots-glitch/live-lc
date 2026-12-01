@@ -157,6 +157,7 @@ function wireWebSocket(server) {
           forwardAgentPresenceTouch(claims);
         } else if (String(claims.role || '') === 'visitor') {
           visitsOnVisitorAuth(claims);
+          noteVisitorSocketBack(claims);
         }
         const channels = Array.isArray(claims.channels) ? claims.channels : [];
         channels.forEach(function (ch) { subscribe(ws, String(ch)); });

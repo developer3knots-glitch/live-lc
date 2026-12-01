@@ -29,7 +29,7 @@ if (($argv[1] ?? '') === 'worker') {
 
 $db = test_db($dsn, $user, $pass);
 $db->exec('DROP TABLE IF EXISTS visits, visit_page_views, visitors');
-$db->exec('CREATE TABLE visitors (id INT AUTO_INCREMENT PRIMARY KEY, visitor_uid VARCHAR(80))');
+$db->exec('CREATE TABLE visitors (id INT AUTO_INCREMENT PRIMARY KEY, visitor_uid VARCHAR(80), last_seen DATETIME NULL, left_site_at DATETIME NULL)');
 lc_visits_ensure_schema($db);
 
 $fail = 0;
@@ -103,15 +103,15 @@ lc_visits_ingest($db, [ev('page_view', 'u-d', 3000), ev('page_view', 'u-d', 3000
 $v = visits($db, 'u-d');
 check('30 min idle starts a new visit', count($v) === 2 && $v[0]['end_reason'] === 'idle');
 
-// visit_end then back within 5 min → same visit reopened; after 5 min → new visit.
+// visit_end then back within a minute (reload) → same visit reopened; later → new visit.
 lc_visits_ingest($db, [ev('page_view', 'u-e', 1200), ev('visit_end', 'u-e', 1100, ['reason' => 'socket_gone'])]);
 $v = visits($db, 'u-e');
 check('visit_end closes the visit', $v[0]['ended_at'] !== null && $v[0]['end_reason'] === 'socket_gone');
-lc_visits_ingest($db, [ev('page_view', 'u-e', 1000)]);
+lc_visits_ingest($db, [ev('page_view', 'u-e', 1070)]);
 $v = visits($db, 'u-e');
-check('return within 5 min reopens', count($v) === 1 && $v[0]['ended_at'] === null);
-lc_visits_ingest($db, [ev('visit_end', 'u-e', 900), ev('page_view', 'u-e', 300)]);
-check('return after 5 min is a new visit', count(visits($db, 'u-e')) === 2);
+check('return within a minute reopens', count($v) === 1 && $v[0]['ended_at'] === null);
+lc_visits_ingest($db, [ev('visit_end', 'u-e', 900), ev('page_view', 'u-e', 780)]);
+check('return after a minute is a new visit', count(visits($db, 'u-e')) === 2);
 
 // A replayed old visit_end must not close the newer visit.
 lc_visits_ingest($db, [ev('visit_end', 'u-e', 1150)]);
@@ -126,6 +126,17 @@ check('sweep closes stale visit as timeout', $swept >= 1 && $v[0]['end_reason'] 
 $touched = lc_visits_mark_alive($db, [1 => ['u-f']]);
 $v = visits($db, 'u-f');
 check('alive report reopens a fresh timeout', $touched === 1 && $v[0]['ended_at'] === null);
+
+// Alive report keeps Traffic's last_seen fresh, but never for a visitor marked Left.
+$db->exec("INSERT INTO visitors (visitor_uid, last_seen, left_site_at) VALUES
+    ('t-on', UTC_TIMESTAMP() - INTERVAL 10 MINUTE, NULL),
+    ('t-left', UTC_TIMESTAMP() - INTERVAL 10 MINUTE, UTC_TIMESTAMP() - INTERVAL 9 MINUTE)");
+$n = lc_visits_touch_visitors_seen($db, [1 => ['t-on', 't-left'], 2 => ['t-on']]);
+$age = static function (PDO $db, string $uid): int {
+    return (int) $db->query("SELECT TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) FROM visitors WHERE visitor_uid = " . $db->quote($uid))->fetchColumn();
+};
+check('alive touches online visitor last_seen', $n === 1 && $age($db, 't-on') < 5);
+check('alive leaves a Left visitor alone', $age($db, 't-left') >= 590);
 
 // Bad input is rejected (dropped by sender), not retried forever.
 $bad = ['id' => 'badone', 'type' => 'page_view', 'visitor_uid' => '', 'brand_id' => 1];

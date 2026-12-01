@@ -115,6 +115,36 @@ function lc_mark_visitor_visit_started(int $visitorId): void
     }
 }
 
+/**
+ * Visit clock for live Traffic pushes — same rule as api/agent-traffic.php:
+ * seconds since visit_started_at, stopped at left_site_at once the visitor left.
+ *
+ * @return array{time_on_pages_seconds: int, visitor_left: bool}
+ */
+function lc_traffic_visit_clock(int $visitorId): array
+{
+    $out = ['time_on_pages_seconds' => 0, 'visitor_left' => false];
+    if ($visitorId < 1) {
+        return $out;
+    }
+    try {
+        $stmt = lc_db()->prepare('SELECT visit_started_at, left_site_at FROM visitors WHERE id = ? LIMIT 1');
+        $stmt->execute([$visitorId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        return $out;
+    }
+    $startedRaw = trim((string) ($row['visit_started_at'] ?? ''));
+    $leftRaw = trim((string) ($row['left_site_at'] ?? ''));
+    $startTs = $startedRaw !== '' ? strtotime($startedRaw . ' UTC') : false;
+    $endTs = $leftRaw !== '' ? strtotime($leftRaw . ' UTC') : time();
+    if ($startTs !== false && $endTs !== false) {
+        $out['time_on_pages_seconds'] = max(0, $endTs - $startTs);
+    }
+    $out['visitor_left'] = $leftRaw !== '';
+    return $out;
+}
+
 function lc_traffic_current_visit_bursts(array $visitorIds): array
 {
     $visitorIds = array_values(array_unique(array_filter(array_map('intval', $visitorIds))));
@@ -165,8 +195,9 @@ function lc_mark_visitor_on_site(int $visitorId): void
     }
     lc_ensure_visitor_presence_schema();
     try {
-        // A reload sets Left and comes back within a few seconds. Keep the same
-        // visit clock. Coming back after 5 minutes is a new visit.
+        // A reload / slow page hop sets Left and comes back within seconds: keep
+        // the visit clock. Back after a minute (or from another device) is a new
+        // visit and the clock starts at 0.
         // Also reset when last_seen went cold for 5+ minutes without a leave
         // beacon (hung tab / crash) — that used to leave "Time on site" at 20h.
         lc_db()->prepare('
@@ -175,7 +206,7 @@ function lc_mark_visitor_on_site(int $visitorId): void
                     visit_started_at IS NULL
                     OR (
                         left_site_at IS NOT NULL
-                        AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 300 SECOND)
+                        AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND)
                     )
                     OR (
                         last_seen IS NOT NULL

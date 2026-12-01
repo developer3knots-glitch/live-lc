@@ -98,6 +98,9 @@ try {
     if (function_exists('lc_realtime_publish_conversation_event')) {
         lc_realtime_publish_conversation_event($conversationId, 'conversation.updated', $closePayload);
     }
+    if (function_exists('lc_realtime_publish_traffic_chat_ended')) {
+        lc_realtime_publish_traffic_chat_ended($conversationId, $closedBy);
+    }
     // Proven staff-room mirror — same path notes use (covers nowait/peers races)
     if (function_exists('lc_realtime_publish_staff_event')) {
         lc_realtime_publish_staff_event($conversationId, 'conversation.updated', $closePayload, 250);

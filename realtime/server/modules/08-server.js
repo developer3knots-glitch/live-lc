@@ -247,6 +247,10 @@ setInterval(function () {
   rtStats.slowMax = {};
   prunePresenceStore();
   pruneVisitorUnacked();
+  // A Left older than a day is a new visit anyway; the page view handles it.
+  visitorGoneMarked.forEach(function (mark, uid) {
+    if (Date.now() - mark.at > 86400000) visitorGoneMarked.delete(uid);
+  });
 }, 60000);
 
 const httpServer = http.createServer(requestHandler);

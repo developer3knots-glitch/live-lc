@@ -114,38 +114,77 @@
         load({ quiet: true });
     }
 
+    function rowHasOpenChat(row) {
+        return !!row && (row.status === 'chatting' || row.status === 'queued')
+            && (parseInt(row.conversation_id, 10) || 0) > 0;
+    }
+
+    function trafficActivityLabel(status, visitorLeft) {
+        if (status === 'left') return 'Left website';
+        if (status === 'queued') return 'Incoming chat';
+        if (status === 'chatting') return visitorLeft ? 'Chatting (left website)' : 'Chatting';
+        return 'Browsing';
+    }
+
+    /** Chat closed: flip status and drop the chat fields; name/IP/page stay from the row. */
+    function applyChatEndedLocally(payload) {
+        var vid = parseInt(payload.visitor_id, 10) || 0;
+        var uid = String(payload.visitor_uid || '');
+        var endedCid = parseInt(payload.ended_conversation_id, 10) || 0;
+        var status = String(payload.presence || '').toLowerCase() === 'left' ? 'left' : 'browsing';
+        var clock = parseInt(payload.time_on_pages_seconds, 10);
+        var hit = false;
+        allVisitors = allVisitors.map(function (row) {
+            var rowCid = parseInt(row.conversation_id, 10) || 0;
+            var sameVisitor = (uid && String(row.visitor_uid || '') === uid)
+                || (vid > 0 && (parseInt(row.visitor_id, 10) || 0) === vid);
+            if (!sameVisitor && !(endedCid > 0 && rowCid === endedCid)) return row;
+            // A newer chat already painted on this row wins over the old close.
+            if (endedCid > 0 && rowCid > 0 && rowCid !== endedCid) return row;
+            hit = true;
+            var next = Object.assign({}, row, {
+                status: status,
+                activity_label: status === 'left' ? 'Left website' : 'Browsing',
+                conversation_id: null,
+                conversation_status: null,
+                chat_url: null,
+                same_ip_chat_url: null,
+                agent_id: null,
+                agent_name: '',
+                visitor_left: false,
+                time_on_pages_seconds: isNaN(clock) ? rowTimeSeconds(row) : Math.max(0, clock)
+            });
+            delete next._timeBase;
+            delete next._timeAt;
+            delete next._timeTicking;
+            delete next._timeFrozen;
+            delete frozenSiteTime[String(parseInt(next.visitor_id, 10) || 0)];
+            stampVisitTimer(next);
+            if (activeTab === 'all' && status !== 'left') seenOnSite[visitorKey(next)] = next;
+            return next;
+        });
+        if (!hit) return false;
+        if (activeTab !== 'all') {
+            allVisitors = allVisitors.filter(function (row) {
+                return activeTab === row.status || (activeTab === 'chatting' && row.status === 'queued');
+            });
+        } else {
+            allSessionRows = allVisitors.slice();
+        }
+        if (bodyEl) bodyEl.dataset.paintKey = '';
+        paintPage();
+        return true;
+    }
+
     /** Instant row from WS traffic.changed — don't wait on HTTP for first paint. */
     function applyTrafficChangedLocally(payload) {
         payload = payload || {};
+        if (payload.chat_ended) return applyChatEndedLocally(payload);
         var vid = parseInt(payload.visitor_id, 10) || 0;
         var uid = String(payload.visitor_uid || '');
         if (vid < 1 && !uid) return false;
         var presence = String(payload.presence || 'browsing').toLowerCase();
-        var status = presence === 'left' ? 'left'
-            : (presence === 'queued' || presence === 'chatting' || presence === 'browsing')
-                ? presence
-                : 'browsing';
-        var name = String(payload.name || 'Visitor');
-        var pageUrl = String(payload.page_url || payload.page_path || '');
-        var patch = {
-            visitor_id: vid || undefined,
-            visitor_uid: uid || undefined,
-            name: name,
-            initials: (name.replace(/[^A-Za-z0-9]/g, ' ').trim().split(/\s+/).map(function (p) {
-                return p.charAt(0);
-            }).join('') || '?').slice(0, 2).toUpperCase(),
-            email: String(payload.email || ''),
-            ip: String(payload.ip || ''),
-            page_url: pageUrl,
-            page_path: String(payload.page_path || pageUrl),
-            status: status,
-            activity_label: status === 'left' ? 'Left website'
-                : (status === 'queued' ? 'Incoming chat'
-                    : (status === 'chatting' ? 'Chatting' : 'Browsing')),
-            conversation_id: parseInt(payload.conversation_id, 10) || undefined,
-            chat_url: payload.chat_url || undefined
-        };
-        var key = visitorKey(patch);
+        var key = visitorKey({ visitor_uid: uid, visitor_id: vid });
         var idx = -1;
         for (var i = 0; i < allVisitors.length; i++) {
             if (visitorKey(allVisitors[i]) === key
@@ -154,12 +193,69 @@
                 break;
             }
         }
+        var existing = idx >= 0 ? allVisitors[idx] : null;
+
+        // Only fields the frame carries — a slim frame must not blank the name/IP/page.
+        var patch = {};
+        if (vid > 0) patch.visitor_id = vid;
+        if (uid) patch.visitor_uid = uid;
+        if (payload.name || !existing) {
+            var name = String(payload.name || 'Visitor');
+            patch.name = name;
+            patch.initials = (name.replace(/[^A-Za-z0-9]/g, ' ').trim().split(/\s+/).map(function (p) {
+                return p.charAt(0);
+            }).join('') || '?').slice(0, 2).toUpperCase();
+        }
+        if (payload.email) patch.email = String(payload.email);
+        if (payload.ip) patch.ip = String(payload.ip);
+        if (payload.page_url || payload.page_path) {
+            patch.page_url = String(payload.page_url || payload.page_path);
+            patch.page_path = String(payload.page_path || payload.page_url);
+        }
+
+        var status;
+        if (presence === 'queued' || presence === 'chatting') {
+            status = presence;
+            var cid = parseInt(payload.conversation_id, 10) || 0;
+            if (cid > 0) {
+                patch.conversation_id = cid;
+                if (payload.chat_url) patch.chat_url = String(payload.chat_url);
+                else if (!existing || (parseInt(existing.conversation_id, 10) || 0) !== cid) patch.chat_url = null;
+            }
+            patch.visitor_left = !!payload.visitor_left;
+        } else if (rowHasOpenChat(existing)) {
+            // Page hops / leave of a visitor in chat: the chat owns the status until chat_ended.
+            status = existing.status;
+            patch.visitor_left = presence === 'left';
+        } else {
+            status = presence === 'left' ? 'left' : 'browsing';
+            patch.visitor_left = false;
+        }
+        patch.status = status;
+        patch.activity_label = trafficActivityLabel(status, patch.visitor_left);
+
+        // Clock: server value when sent, else carry the row's running value on.
+        var clock = parseInt(payload.time_on_pages_seconds, 10);
+        if (isNaN(clock) && existing) clock = rowTimeSeconds(existing);
+        if (!isNaN(clock)) {
+            patch.time_on_pages_seconds = Math.max(0, clock);
+            var timerId = String(vid || (existing && existing.visitor_id) || '');
+            if (timerId) delete frozenSiteTime[timerId];
+        }
+
         var tabOk = activeTab === 'all'
             || (activeTab === 'browsing' && status === 'browsing')
             || (activeTab === 'chatting' && (status === 'chatting' || status === 'queued'))
+            || (activeTab === 'queued' && status === 'queued')
             || (activeTab === 'left' && status === 'left');
         if (idx >= 0) {
-            var merged = Object.assign({}, allVisitors[idx], patch);
+            var merged = Object.assign({}, existing, patch);
+            if (!isNaN(clock)) {
+                delete merged._timeBase;
+                delete merged._timeAt;
+                delete merged._timeTicking;
+                delete merged._timeFrozen;
+            }
             stampVisitTimer(merged);
             allVisitors[idx] = merged;
             if (activeTab === 'all' && status !== 'left') {
@@ -243,7 +339,7 @@
                         return;
                     }
                     var presence = String(payload.presence || '').toLowerCase();
-                    var urgent = !!(payload.notify || payload.is_new || payload.is_incoming
+                    var urgent = !!(payload.notify || payload.is_new || payload.is_incoming || payload.chat_ended
                         || presence === 'queued' || presence === 'left' || presence === 'chatting');
                     // Paint immediately from the WS frame, then hydrate from API.
                     try { applyTrafficChangedLocally(payload); } catch (eLoc) { /* ignore */ }

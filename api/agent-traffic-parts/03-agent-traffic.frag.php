@@ -87,7 +87,9 @@
         $startedRaw = trim((string) ($row['visit_started_at'] ?? ''));
         $startedTs = $startedRaw !== '' ? strtotime($startedRaw . ' UTC') : false;
         $endTs = time();
-        if (!$onSite) {
+        // Chat still open but the visitor closed the site: clock stops at the leave.
+        $visitorGone = $onSite && $status !== 'browsing' && ($leftSite || $since > $onlineSec);
+        if (!$onSite || $visitorGone) {
             $endRaw = !empty($row['left_site_at']) ? (string) $row['left_site_at'] : (string) ($row['last_seen'] ?? '');
             $parsedEnd = $endRaw !== '' ? strtotime($endRaw . ' UTC') : false;
             if ($parsedEnd !== false) {
@@ -150,7 +152,7 @@
         if ($status === 'queued') {
             $activity = 'Incoming chat';
         } elseif ($status === 'chatting') {
-            $activity = 'Chatting';
+            $activity = $visitorGone ? 'Chatting (left website)' : 'Chatting';
         } elseif ($status === 'browsing') {
             $activity = $tabHidden ? 'Browsing (tab in background)' : 'Browsing';
         }

@@ -189,6 +189,9 @@ try {
             }
         }
     }
+    if (function_exists('lc_realtime_publish_traffic_chat_ended')) {
+        lc_realtime_publish_traffic_chat_ended($conversationId, 'agent');
+    }
 
     $out = [
         'success' => true,

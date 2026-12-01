@@ -130,6 +130,88 @@ function lc_realtime_publish_traffic(int $brandId, string $presence, array $extr
     });
 }
 
+/**
+ * Visitor left / came back without a page view (socket gone, socket back) → Traffic row now.
+ * Brand: the chat's brand when known, else the visitor's latest page view.
+ */
+function lc_realtime_publish_traffic_presence(int $visitorId, bool $left, int $brandId = 0): void
+{
+    if ($visitorId < 1) {
+        return;
+    }
+    try {
+        $db = lc_db();
+        if ($brandId < 1) {
+            $b = $db->prepare('SELECT brand_id FROM visitor_page_views WHERE visitor_id = ? ORDER BY id DESC LIMIT 1');
+            $b->execute([$visitorId]);
+            $brandId = (int) ($b->fetchColumn() ?: 0);
+        }
+        if ($brandId < 1) {
+            return;
+        }
+        $u = $db->prepare('SELECT visitor_uid FROM visitors WHERE id = ? LIMIT 1');
+        $u->execute([$visitorId]);
+        $clock = function_exists('lc_traffic_visit_clock') ? lc_traffic_visit_clock($visitorId) : [];
+        lc_realtime_publish_traffic($brandId, $left ? 'left' : 'browsing', $clock + [
+            'visitor_id' => $visitorId,
+            'visitor_uid' => trim((string) ($u->fetchColumn() ?: '')),
+        ]);
+    } catch (Throwable $e) {
+    }
+}
+
+/**
+ * Chat closed → Traffic row leaves "Chatting" now, not on the page's next reconcile.
+ * Skipped while the visitor still has another open chat on this brand.
+ */
+function lc_realtime_publish_traffic_chat_ended(int $conversationId, string $closedBy = ''): void
+{
+    if ($conversationId < 1) {
+        return;
+    }
+    try {
+        $db = lc_db();
+        $stmt = $db->prepare('
+            SELECT c.brand_id, c.visitor_id, v.visitor_uid, v.left_site_at,
+                   TIMESTAMPDIFF(SECOND, v.last_seen, UTC_TIMESTAMP()) AS since_seen
+            FROM conversations c
+            LEFT JOIN visitors v ON v.id = c.visitor_id
+            WHERE c.id = ?
+            LIMIT 1
+        ');
+        $stmt->execute([$conversationId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return;
+        }
+        $brandId = (int) ($row['brand_id'] ?? 0);
+        $visitorId = (int) ($row['visitor_id'] ?? 0);
+        if ($brandId < 1 || $visitorId < 1) {
+            return;
+        }
+        $open = $db->prepare("
+            SELECT 1 FROM conversations
+            WHERE visitor_id = ? AND brand_id = ? AND status IN ('waiting', 'active')
+            LIMIT 1
+        ");
+        $open->execute([$visitorId, $brandId]);
+        if ($open->fetchColumn()) {
+            return;
+        }
+        // Same online window as api/agent-traffic.php.
+        $gone = !empty($row['left_site_at']) || (int) ($row['since_seen'] ?? 999999) > 120;
+        $clock = function_exists('lc_traffic_visit_clock') ? lc_traffic_visit_clock($visitorId) : [];
+        lc_realtime_publish_traffic($brandId, $gone ? 'left' : 'browsing', $clock + [
+            'visitor_id' => $visitorId,
+            'visitor_uid' => trim((string) ($row['visitor_uid'] ?? '')),
+            'chat_ended' => true,
+            'ended_conversation_id' => $conversationId,
+            'closed_by' => $closedBy,
+        ]);
+    } catch (Throwable $e) {
+    }
+}
+
 function lc_realtime_publish_incoming_chat(int $conversationId, array $extra = []): void
 {
     if ($conversationId < 1) {
@@ -177,7 +259,8 @@ function lc_realtime_publish_incoming_chat(int $conversationId, array $extra = [
         } catch (Throwable $e) {
         }
     }
-    lc_realtime_publish_traffic($brandId, $status === 'active' ? 'chatting' : 'queued', array_merge([
+    $clock = function_exists('lc_traffic_visit_clock') ? lc_traffic_visit_clock($visitorId) : [];
+    lc_realtime_publish_traffic($brandId, $status === 'active' ? 'chatting' : 'queued', array_merge($clock, [
         'visitor_id' => $visitorId,
         'visitor_uid' => $visitorUid,
         'conversation_id' => $conversationId,

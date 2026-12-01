@@ -215,6 +215,10 @@ const visitorSocketGoneLeftTimers = new Map();
 const VISITOR_SOCKET_GONE_LEFT_MS = envInt('LC_SOCKET_GONE_LEFT_MS', 2500);
 /** Longer delay when last presence was away/minimized (mobile background WS drop). */
 const VISITOR_SOCKET_GONE_LEFT_SOFT_MS = envInt('LC_SOCKET_GONE_LEFT_SOFT_MS', 10000);
+/** Browsing visitor (no chat): longest full-page hop / reload we still treat as "still here". */
+const VISITOR_SOCKET_GONE_LEFT_BROWSE_MS = envInt('LC_SOCKET_GONE_LEFT_BROWSE_MS', 15000);
+/** @type {Map<string, {at: number, conversation_id: number}>} uid → Node stamped Left on socket gone */
+const visitorGoneMarked = new Map();
 
 /** Keep compact avatar meta; drop only huge base64 data-URI blobs. */
 function slimAvatarField(value) {
@@ -1137,6 +1141,27 @@ function persistVisitorLeftHttp(claims, presence) {
     presence_ts: (presence && presence.presence_ts) || Date.now(),
     event: 'presence',
   };
+  postVisitorPresenceHttp(bodyObj);
+}
+
+/** Socket back for a visitor Node had marked Left → PHP clears Left and pushes Traffic. */
+function noteVisitorSocketBack(claims) {
+  const uid = String((claims && claims.visitor_uid) || '');
+  const mark = uid ? visitorGoneMarked.get(uid) : null;
+  if (!mark) return;
+  visitorGoneMarked.delete(uid);
+  const cid = visitorLatestCid.get(uid) || parseInt(claims.conversation_id, 10) || mark.conversation_id || 0;
+  postVisitorPresenceHttp({
+    visitor_uid: uid,
+    conversation_id: cid,
+    page_visible: 1,
+    presence_ts: visitorClockNow(uid, 0),
+    event: 'presence',
+  });
+}
+
+function postVisitorPresenceHttp(bodyObj) {
+  if (!VISITOR_PRESENCE_URL) return;
   if (!bodyObj.conversation_id) delete bodyObj.conversation_id;
   const body = JSON.stringify(bodyObj);
   let u;
@@ -1187,7 +1212,6 @@ function scheduleVisitorSocketGoneLeft(ws) {
 
   cancelVisitorSocketGoneLeft(uid);
   const soft = (lastStatus === 'away' || lastStatus === 'minimized' || lastStatus === 'tab' || lastStatus === 'window');
-  const wait = soft ? VISITOR_SOCKET_GONE_LEFT_SOFT_MS : VISITOR_SOCKET_GONE_LEFT_MS;
   const tokenCid = parseInt(claims.conversation_id, 10) || 0;
   const snapClaims = {
     visitor_uid: uid,
@@ -1195,6 +1219,10 @@ function scheduleVisitorSocketGoneLeft(ws) {
     brand_id: parseInt(claims.brand_id, 10) || 0,
     agent_id: parseInt(claims.agent_id, 10) || 0,
   };
+  // Browsing only (no chat): a slow full-page hop must reconnect inside this.
+  const wait = (parseInt(snapClaims.conversation_id, 10) || 0) < 1
+    ? VISITOR_SOCKET_GONE_LEFT_BROWSE_MS
+    : (soft ? VISITOR_SOCKET_GONE_LEFT_SOFT_MS : VISITOR_SOCKET_GONE_LEFT_MS);
 
   const timer = setTimeout(function () {
     visitorSocketGoneLeftTimers.delete(uid);
@@ -1203,9 +1231,18 @@ function scheduleVisitorSocketGoneLeft(ws) {
 
     // A reopen during the grace window moves the visitor to a newer chat.
     const cid = visitorLatestCid.get(uid) || parseInt(snapClaims.conversation_id, 10) || 0;
-    if (cid < 1) return;
-    snapClaims.conversation_id = cid;
     rtStats.socketGoneLeft += 1;
+    visitorGoneMarked.set(uid, { at: Date.now(), conversation_id: cid });
+    if (cid < 1) {
+      // No chat room to tell; PHP marks Left and pushes the Traffic row.
+      persistVisitorLeftHttp(snapClaims, {
+        status: 'left',
+        left_reason: 'socket_gone',
+        presence_ts: visitorClockNow(uid, Date.now()),
+      });
+      return;
+    }
+    snapClaims.conversation_id = cid;
 
     const presence = {
       status: 'left',
@@ -1616,7 +1653,8 @@ const VISITS_UPLOAD_MS = envInt('LC_VISITS_UPLOAD_MS', 1000);
 const VISITS_BATCH_MAX = envInt('LC_VISITS_BATCH_MAX', 500);
 /** Past this many unsent events we stop acking; browsers keep them and retry. */
 const VISITS_QUEUE_MAX = envInt('LC_VISITS_QUEUE_MAX', 50000);
-const VISITS_ALIVE_MS = envInt('LC_VISITS_ALIVE_MS', 60000);
+/** Also keeps Traffic's last_seen fresh — must stay well under its 120 s online window. */
+const VISITS_ALIVE_MS = envInt('LC_VISITS_ALIVE_MS', 45000);
 /** Last socket gone this long → visit_end (same-site navigation reconnects well inside it). */
 const VISITS_END_GRACE_MS = envInt('LC_VISITS_END_GRACE_MS', 60000);
 const VISITS_SEGMENT_MAX_LINES = 5000;
@@ -2391,6 +2429,7 @@ function wireWebSocket(server) {
           forwardAgentPresenceTouch(claims);
         } else if (String(claims.role || '') === 'visitor') {
           visitsOnVisitorAuth(claims);
+          noteVisitorSocketBack(claims);
         }
         const channels = Array.isArray(claims.channels) ? claims.channels : [];
         channels.forEach(function (ch) { subscribe(ws, String(ch)); });
@@ -2745,6 +2784,10 @@ setInterval(function () {
   rtStats.slowMax = {};
   prunePresenceStore();
   pruneVisitorUnacked();
+  // A Left older than a day is a new visit anyway; the page view handles it.
+  visitorGoneMarked.forEach(function (mark, uid) {
+    if (Date.now() - mark.at > 86400000) visitorGoneMarked.delete(uid);
+  });
 }, 60000);
 
 const httpServer = http.createServer(requestHandler);
