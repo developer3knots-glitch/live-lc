@@ -33,7 +33,10 @@
         if (chatInitInFlight || proactiveInviteInFlight || conversationId) {
             return;
         }
-        showChatView();
+        // First message from the blank entry composer opens a brand-new ticket,
+        // never a prior closed one.
+        if (entryComposerShowing && !options.resumeConversationId) forceNewChat = true;
+        showChatView('chat', options.initialMessage ? 'first message sent' : 'resume');
         entryRouted = true;
         chatClosed = false;
         var firstMsg = options.initialMessage ? String(options.initialMessage) : '';

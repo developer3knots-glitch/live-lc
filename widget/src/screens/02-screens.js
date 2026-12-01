@@ -140,6 +140,7 @@
         if (btnLabel) btnLabel.textContent = 'Send message';
         var resumeWrap = document.getElementById('lc-ticket-resume-wrap');
         if (resumeWrap) resumeWrap.style.display = 'none';
+        setScreen('away', 'no agent online');
     }
 
     function showAwayThanks() {
@@ -162,11 +163,13 @@
         if (text) {
             text.textContent = 'We have your message. A member of the team will reply when we are back online.';
         }
+        setScreen('away-thanks', 'offline message sent');
     }
 
     function showPrechatForm(skipSettingsFetch, skipTicketReset) {
         awayFormMode = false;
         hideIdleIntro();
+        setScreen('prechat', 'pre-chat form');
         document.getElementById('lc-panel').classList.remove('lcw-chat-active');
         document.getElementById('lc-panel').classList.add('lcw-mode-prechat');
         var prechatPanel = document.getElementById('lc-panel-prechat');

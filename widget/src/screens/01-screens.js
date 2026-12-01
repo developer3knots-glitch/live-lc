@@ -132,20 +132,6 @@
         return needs;
     }
 
-    /** Single entry paint for a fresh chat (idle compose or prechat — never both). */
-    function paintFreshChatEntry() {
-        if ((parseInt(agentsOnline, 10) || 0) < 1) {
-            showAwayForm();
-            return;
-        }
-        if (prechatFormEnabled && !visitorHasKnownIdentity()) {
-            showPrechatForm(true);
-            return;
-        }
-        showIdleChatReady({ force: true });
-        beginChatFromIdle();
-    }
-
     function awayMessageText() {
         return String((settings && settings.offline_message) || '').trim()
             || 'We are away right now. Leave a message and we will get back to you.';

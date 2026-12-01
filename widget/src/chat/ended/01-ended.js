@@ -187,6 +187,7 @@
             document.getElementById('lc-panel-head').style.display = 'none';
             document.getElementById('lc-panel-toolbar').style.display = 'flex';
             document.getElementById('lc-panel-ended').style.display = 'flex';
+            setScreen('ended', 'visitor closed the chat');
             document.getElementById('lc-toolbar-brand').textContent = settings.site_name || 'LiveChat';
             var emailInput = document.getElementById('lc-email-transcript-input');
             if (emailInput && !emailInput.value) {

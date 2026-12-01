@@ -17,7 +17,7 @@
         hideEndedState();
         hideIdleIntro();
         paintFreshNewChatTranscript();
-        showChatView();
+        showChatView('composer-new', 'start a new chat');
         setWaitingState(false);
         setComposeEnabled(true);
         setCloseChatVisible(false);
@@ -128,6 +128,7 @@
         document.getElementById('lc-panel-compose').style.display = 'none';
         document.getElementById('lc-panel-head').style.display = 'flex';
         document.getElementById('lc-panel-toolbar').style.display = 'none';
+        setScreen('chat', 'starting a new chat');
         setComposeEnabled(false);
         beginNewConversationFlow({ forceNew: true });
     }

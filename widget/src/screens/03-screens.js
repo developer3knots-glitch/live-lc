@@ -4,12 +4,18 @@
         return !!(chatClosed && lastClosedBy === 'visitor');
     }
 
-    function showChatView() {
+    /** screen: 'chat' (default), 'composer' or 'composer-new'. */
+    function showChatView(screen, reason) {
         // Late WS/poll frames must not wipe the ended screen (causes a one-frame flash).
         // Resume / New chat / reopen clear lastClosedBy before calling this.
         if (isVisitorEndedScreen()) {
             return;
         }
+        if (!screen) {
+            // A repaint while the blank entry composer is up stays the entry composer.
+            screen = (entryComposerShowing && !(parseInt(conversationId, 10) > 0)) ? 'composer' : 'chat';
+        }
+        setScreen(screen, reason || (screen === 'chat' ? 'chat thread' : ''));
         document.getElementById('lc-panel').classList.add('lcw-chat-active');
         document.getElementById('lc-panel').classList.remove('lcw-mode-prechat', 'lcw-mode-idle');
         document.getElementById('lc-panel-prechat').style.display = 'none';
@@ -57,68 +63,52 @@
         if (panel) panel.classList.remove('lcw-mode-idle');
     }
 
-    function showIdleIntro() {
-        // Never steal a fresh "Start a new chat" composer back to Let's chat.
+    /** Entry screen for a visitor with no thread: the blank composer (no "Let's chat" step). */
+    function showIdleIntro(reason) {
+        // Never steal a fresh "Start a new chat" composer.
         if (forceNewChat && !(parseInt(conversationId, 10) > 0)) {
             return;
         }
         if (bootHoldForChat || chatInitInFlight || chatHistoryLoading || pendingResumeConvId || (parseInt(getStoredConversationId(), 10) || 0) || (parseInt(serverLiveConversationId, 10) || 0)) {
             return;
         }
-        var panel = document.getElementById('lc-panel');
-        var intro = document.getElementById('lc-idle-intro');
-        if (!intro || !panel) return;
-        panel.classList.add('lcw-chat-active', 'lcw-mode-idle');
-        panel.classList.remove('lcw-mode-prechat');
-        document.getElementById('lc-panel-prechat').style.display = 'none';
-        document.getElementById('lc-panel-messages').style.display = 'none';
-        document.getElementById('lc-panel-compose').style.display = 'none';
-        document.getElementById('lc-panel-ended').style.display = 'none';
-        document.getElementById('lc-panel-head').style.display = 'flex';
-        document.getElementById('lc-panel-toolbar').style.display = 'none';
-        var closeBtn = document.getElementById('lc-close-chat');
-        if (closeBtn) closeBtn.style.display = 'none';
-        setCloseChatVisible(false);
-        setWaitingState(false);
-        setComposeEnabled(false);
-
-        var team = (settings && settings.site_name) ? settings.site_name : 'Support';
-        var color = (settings && settings.widget_color) ? settings.widget_color : '#6FD943';
-        var role = agentsOnline > 0 ? 'Online now' : 'Leave a message';
-        var welcome = idleWelcomeText();
-
-        var nameEl = document.getElementById('lc-idle-agent-name');
-        var roleEl = document.getElementById('lc-idle-agent-role');
-        var bubbleEl = document.getElementById('lc-idle-bubble-text');
-        var bubbleRow = bubbleEl ? bubbleEl.closest('.lcw-idle-msg') : null;
-        if (nameEl) nameEl.textContent = team;
-        if (roleEl) roleEl.textContent = role;
-        if (bubbleEl) bubbleEl.textContent = welcome;
-        if (bubbleRow) bubbleRow.style.display = welcome ? '' : 'none';
-
-        var avatars = document.getElementById('lc-idle-avatars');
-        if (avatars) {
-            avatars.innerHTML =
-                '<span class="lcw-idle-avatar lcw-idle-avatar-brand" style="background:' + esc(color) + '">' + ICON_USER + '</span>' +
-                '<span class="lcw-idle-avatar lcw-idle-avatar-support">' + ICON_CHAT.replace('width="26"', 'width="14"').replace('height="26"', 'height="14"') + '</span>';
-        }
-        var msgAv = document.getElementById('lc-idle-msg-avatar');
-        if (msgAv) {
-            msgAv.innerHTML = '<span class="lcw-idle-avatar-sm" style="background:' + esc(color) + '">' + ICON_USER + '</span>';
-        }
-
-        updateHeaderAgent(null);
-        var headRole = document.getElementById('lc-panel-agent-role');
-        if (headRole) {
-            headRole.textContent = role;
-            headRole.hidden = false;
-        }
-        intro.hidden = false;
+        showEntryComposer(reason || 'new visitor');
     }
 
+    /**
+     * Blank composer with the welcome preview. No ticket exists until the first
+     * message; until the visitor types, routing may still swap it (away, resume).
+     */
+    function showEntryComposer(reason) {
+        if (isVisitorEndedScreen()) return;
+        // Already up (boot placeholder, then routing): refresh labels, keep transcript and draft.
+        var already = entryComposerShowing;
+        hideIdleIntro();
+        showChatView('composer', reason || 'new visitor');
+        if (!already && !(parseInt(conversationId, 10) > 0)) paintFreshNewChatTranscript();
+        setWaitingState(false);
+        setComposeEnabled(true);
+        setCloseChatVisible(false);
+        updateHeaderAgent(null);
+        var online = (parseInt(agentsOnline, 10) || 0) > 0;
+        var headRole = document.getElementById('lc-panel-agent-role');
+        if (headRole) {
+            headRole.textContent = online ? 'Online now' : 'Leave a message';
+            headRole.hidden = false;
+        }
+        updateStatus(online ? 'Team online' : 'Send a message to start', online);
+        var input = document.getElementById('lc-input');
+        if (input) {
+            input.disabled = false;
+            input.placeholder = 'Write a message...';
+        }
+        var sendBtn = document.getElementById('lc-send');
+        if (sendBtn) sendBtn.disabled = false;
+    }
+
+    /** Entry composer up with nothing typed — still a landing the system may replace. */
     function isIdleLandingVisible() {
-        var intro = document.getElementById('lc-idle-intro');
-        return !!(intro && !intro.hidden);
+        return !!(entryComposerShowing && !(parseInt(conversationId, 10) > 0) && !composerHasDraft());
     }
 
     function agentsAreOffline() {
@@ -201,7 +191,7 @@
             if (prechatFormEnabled && !visitorHasKnownIdentity()) {
                 showPrechatForm(true, true);
             } else {
-                showIdleChatReady({ keepResume: true });
+                showIdleChatReady({ keepResume: true, force: true, reason: 'agent came online' });
             }
         }
     }

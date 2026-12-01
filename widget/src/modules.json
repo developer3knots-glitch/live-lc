@@ -36,6 +36,7 @@
   { "file": "realtime/connection/02-connection.js", "desc": "WS connection (2)" },
 
   { "file": "chat/state.js", "desc": "Chat state" },
+  { "file": "chat/screen.js", "desc": "Screen decision + setScreen (single switch point)" },
   { "file": "chat/agent-state.js", "desc": "Agent state" },
   { "file": "chat/compose.js", "desc": "Compose" },
   { "file": "chat/ui/01-ui.js", "desc": "Chat UI (1)" },

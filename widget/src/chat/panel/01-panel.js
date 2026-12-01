@@ -55,6 +55,7 @@
                     beginNewConversationFlow();
                 }
             } else {
+                setScreen('ended', 'reopened on thanks');
                 document.getElementById('lc-panel-ended').style.display = 'flex';
                 document.getElementById('lc-panel-toolbar').style.display = 'flex';
                 document.getElementById('lc-panel-head').style.display = 'none';
@@ -97,7 +98,7 @@
             var pre = document.getElementById('lc-panel-prechat');
             var preVisible = !!(pre && pre.style.display !== 'none' && !pre.hidden);
             if (!preVisible) {
-                try { showIdleIntro(); } catch (eIdle) {}
+                try { showIdleIntro('panel opened'); } catch (eIdle) {}
             }
         }
         ensureChatMaximized({ silenceFlow: true });
@@ -141,7 +142,7 @@
         }
         // Fresh / returning visitor with no stored thread: still maximize immediately
         // (idle or prechat paints underneath). Never boot as launcher-only bubble.
-        try { showIdleIntro(); } catch (eIdleBoot) {}
+        try { showIdleIntro('boot placeholder'); } catch (eIdleBoot) {}
         scheduleAutoOpenOnLoad();
     }
 

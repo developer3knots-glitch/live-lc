@@ -181,5 +181,5 @@
         var refWrap = document.getElementById('lc-panel-ref');
         if (refWrap) refWrap.hidden = true;
         setWaitingState(false);
-        showIdleIntro();
+        showIdleIntro(options.reason);
     }

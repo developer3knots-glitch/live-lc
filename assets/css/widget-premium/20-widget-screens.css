@@ -1,0 +1,22 @@
+/* Screen switch (form ↔ chat ↔ ended): one short fade-in of the incoming body.
+   #lc-panel gets .lcw-screen-enter from setScreen() in widget chat/screen.js. */
+@keyframes lcwScreenIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+
+#lc-panel.lcw-screen-enter #lc-panel-prechat,
+#lc-panel.lcw-screen-enter #lc-panel-messages,
+#lc-panel.lcw-screen-enter #lc-panel-compose,
+#lc-panel.lcw-screen-enter #lc-panel-ended {
+    animation: lcwScreenIn .18s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #lc-panel.lcw-screen-enter #lc-panel-prechat,
+    #lc-panel.lcw-screen-enter #lc-panel-messages,
+    #lc-panel.lcw-screen-enter #lc-panel-compose,
+    #lc-panel.lcw-screen-enter #lc-panel-ended {
+        animation: none;
+    }
+}
