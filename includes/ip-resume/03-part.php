@@ -82,6 +82,12 @@ function lc_claim_ip_conversation(string $ip, int $brandId, int $currentVisitorI
     $convId = (int) $found['id'];
     $ownerVisitorId = (int) $found['visitor_id'];
     $status = (string) $found['status'];
+    // Only the same visitor row may soft-resume a closed ticket. Never rebind another
+    // browser/NAT stranger onto a closed chat (they would get its whole transcript).
+    // Must run before the rebind below, which makes the owner equal to this visitor.
+    if ($status === 'closed' && $ownerVisitorId !== $currentVisitorId) {
+        return null;
+    }
     $db = lc_db();
 
     try {
@@ -149,12 +155,6 @@ function lc_claim_ip_conversation(string $ip, int $brandId, int $currentVisitorI
     }
 
     if ($status === 'closed') {
-        // Only the same visitor row may soft-resume a closed ticket.
-        // Never rebind another browser/NAT stranger onto a closed chat (shows
-        // "Thanks for chatting" to brand-new visitors on a shared IP).
-        if ((int) $ownerVisitorId !== (int) $currentVisitorId) {
-            return null;
-        }
         return ['id' => $convId, 'status' => 'closed'];
     }
 
