@@ -173,3 +173,60 @@ try {
     if (function_exists('lc_traffic_rows_one_per_uid')) {
         $rows = lc_traffic_rows_one_per_uid($rows);
     }
+
+    // Earlier visits that ended in the window: each one is its own Left row.
+    if (function_exists('lc_ensure_visit_history_schema')) {
+        lc_ensure_visit_history_schema();
+        try {
+            $histStmt = $db->prepare("
+                SELECT
+                    v.id AS visitor_id,
+                    v.visitor_uid,
+                    v.name AS visitor_name,
+                    v.email AS visitor_email,
+                    v.ip_address AS visitor_ip,
+                    v.ipv4_address AS visitor_ipv4,
+                    v.country AS visitor_country,
+                    v.user_agent AS visitor_user_agent,
+                    h.page_url,
+                    h.ended_at AS last_seen,
+                    h.ended_at AS left_site_at,
+                    h.started_at AS visit_started_at,
+                    1 AS page_visible,
+                    v.created_at AS visitor_created_at,
+                    v.return_known,
+                    NULL AS conversation_id,
+                    NULL AS conversation_status,
+                    h.brand_id AS conversation_brand_id,
+                    NULL AS agent_id,
+                    NULL AS chat_started_at,
+                    NULL AS chat_page_url,
+                    NULL AS conversation_client_ip,
+                    NULL AS agent_name,
+                    b.name AS brand_name,
+                    b.brand_key,
+                    TIMESTAMPDIFF(SECOND, h.ended_at, UTC_TIMESTAMP()) AS seconds_since_seen,
+                    h.id AS archived_visit_id
+                FROM visitor_visit_history h
+                JOIN visitors v ON v.id = h.visitor_id
+                LEFT JOIN brands b ON b.id = h.brand_id
+                WHERE h.{$brandSql}
+                  AND h.ended_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$leftSec} SECOND)
+                  {$searchSql}
+                ORDER BY h.started_at DESC
+                LIMIT 200
+            ");
+            $histStmt->execute(array_merge($brandParams, $searchParams));
+            $histRows = $histStmt->fetchAll();
+            if ($histRows) {
+                $rows = array_merge($rows, $histRows);
+                usort($rows, static function (array $a, array $b): int {
+                    return strcmp(
+                        (string) (($b['visit_started_at'] ?? '') ?: ($b['visitor_created_at'] ?? '')),
+                        (string) (($a['visit_started_at'] ?? '') ?: ($a['visitor_created_at'] ?? ''))
+                    );
+                });
+            }
+        } catch (Throwable $e) {
+        }
+    }

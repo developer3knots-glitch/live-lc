@@ -96,7 +96,10 @@
                 $endTs = $parsedEnd;
             }
         }
-        if ($startedTs !== false) {
+        $archivedVisitId = (int) ($row['archived_visit_id'] ?? 0);
+        if ($startedTs !== false && $archivedVisitId > 0) {
+            $timeSec = max(0, $endTs - $startedTs);
+        } elseif ($startedTs !== false) {
             $visitorIdForBurst = (int) ($row['visitor_id'] ?? 0);
             if ($visitorIdForBurst > 0 && isset($visitBursts[$visitorIdForBurst]) && $visitBursts[$visitorIdForBurst] > $startedTs + 300) {
                 $startedTs = $visitBursts[$visitorIdForBurst];

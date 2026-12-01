@@ -36,7 +36,7 @@ function page(tab, rows) {
     paints: 0,
   };
   vm.createContext(ctx);
-  vm.runInContext(['visitorKey', 'rowTimeSeconds', 'stampVisitTimer', 'rowHasOpenChat',
+  vm.runInContext(['visitorKey', 'rowMatchesFrame', 'rowTimeSeconds', 'stampVisitTimer', 'rowHasOpenChat',
     'trafficActivityLabel', 'applyChatEndedLocally', 'applyTrafficChangedLocally'].map(extractFn).join('\n')
     + ';function paintPage() { paints++; } this.apply = applyChatEndedLocally;'
     + 'this.frame = applyTrafficChangedLocally; this.secs = rowTimeSeconds;', ctx);
@@ -125,6 +125,36 @@ test('frame without a clock carries the running time on (no jump back)', async f
   assert.equal(row.conversation_id, 9);
   assert.equal(row.name, 'Sara', 'slim frame keeps the name');
   assert.ok(ctx.secs(row) >= 101, 'kept counting from ' + ctx.secs(row));
+});
+
+test('return as a new visit is a new row; the old visit stays Left with its frozen time', async function () {
+  const ctx = page('all', [browsing({ visit_key: '5-1000' })]);
+  ctx.frame({ visitor_uid: 'u5', visitor_id: 5, visit_key: '5-1000', presence: 'left', time_on_pages_seconds: 130 });
+  ctx.frame({ visitor_uid: 'u5', visitor_id: 5, visit_key: '5-2000', presence: 'browsing', time_on_pages_seconds: 0 });
+  assert.equal(ctx.allVisitors.length, 2);
+  const [fresh, old] = ctx.allVisitors;
+  assert.equal(fresh.visit_key, '5-2000');
+  assert.equal(fresh.status, 'browsing');
+  assert.equal(fresh.name, 'Sara', 'identity carried over from the old row');
+  assert.equal(old.visit_key, '5-1000');
+  assert.equal(old.status, 'left');
+  await new Promise(function (r) { setTimeout(r, 1100); });
+  assert.equal(ctx.secs(old), 130, 'old visit stays frozen');
+  assert.ok(ctx.secs(fresh) >= 1, 'new visit ticks from 0');
+});
+
+test('same visit (reload) updates the same row', function () {
+  const ctx = page('all', [browsing({ visit_key: '5-1000' })]);
+  ctx.frame({ visitor_uid: 'u5', visitor_id: 5, visit_key: '5-1000', presence: 'browsing', page_path: '/b', time_on_pages_seconds: 140 });
+  assert.equal(ctx.allVisitors.length, 1);
+  assert.equal(ctx.allVisitors[0].page_path, '/b');
+});
+
+test('chat ended for the new visit leaves the old visit row alone', function () {
+  const ctx = page('all', [chatting({ visit_key: '1-2000' }), Object.assign(chatting({ visit_key: '1-1000' }), { status: 'left', conversation_id: null })]);
+  ctx.apply({ visitor_uid: 'u1', visitor_id: 1, visit_key: '1-2000', presence: 'browsing', chat_ended: true, ended_conversation_id: 50 });
+  assert.equal(ctx.allVisitors[0].status, 'browsing');
+  assert.equal(ctx.allVisitors[1].status, 'left');
 });
 
 test('Chatting tab drops the row; other visitors untouched', function () {

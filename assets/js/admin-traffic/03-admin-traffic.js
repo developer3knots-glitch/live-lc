@@ -96,7 +96,7 @@
                     '<td>' + countryLabel(row) + '</td>' +
                     '<td class="lc-traffic-td-actions">' + actionCell(row) + '</td>' +
                     '<td>' + agentCell(row.agent_name) + '</td>' +
-                    '<td><span class="lc-traffic-time" data-visitor-id="' + (parseInt(row.visitor_id, 10) || 0) + '">' + esc(time) + '</span></td>' +
+                    '<td><span class="lc-traffic-time" data-visit-key="' + esc(visitorKey(row)) + '">' + esc(time) + '</span></td>' +
                     '<td><span class="lc-traffic-page" title="' + esc(row.page_url || '') + '">' + esc(page) + '</span></td>' +
                     '<td>' + deviceCell(row) + '</td>' +
                 '</tr>'
@@ -105,7 +105,9 @@
         bodyEl.dataset.paintKey = paintKey;
     }
 
+    /** One row per visit: a visitor who comes back gets a new key, so a new row. */
     function visitorKey(row) {
+        if (row && row.visit_key) return 'v:' + String(row.visit_key);
         var uid = String((row && row.visitor_uid) || '');
         if (uid) return 'u:' + uid;
         return 'id:' + String((row && row.visitor_id) || '');
@@ -187,7 +189,7 @@
 
     function stampVisitTimer(row) {
         if (!row) return;
-        var id = String(parseInt(row.visitor_id, 10) || 0);
+        var id = visitorKey(row) || '0';
         // Chatting after the visitor closed the site: the visit clock stops too.
         var ticking = row.status && row.status !== 'left' && !row.visitor_left;
         if (!ticking) {

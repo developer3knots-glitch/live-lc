@@ -108,18 +108,20 @@ function lc_mark_visitor_visit_started(int $visitorId): void
         return;
     }
     lc_ensure_visitor_presence_schema();
+    $before = lc_visit_history_snapshot($visitorId);
     try {
         lc_db()->prepare('UPDATE visitors SET visit_started_at = UTC_TIMESTAMP() WHERE id = ?')
             ->execute([$visitorId]);
     } catch (Throwable $e) {
     }
+    lc_visit_history_archive($visitorId, $before);
 }
 
 /**
  * Visit clock for live Traffic pushes — same rule as api/agent-traffic.php:
  * seconds since visit_started_at, stopped at left_site_at once the visitor left.
  *
- * @return array{time_on_pages_seconds: int, visitor_left: bool}
+ * @return array{time_on_pages_seconds: int, visitor_left: bool, visit_key?: string}
  */
 function lc_traffic_visit_clock(int $visitorId): array
 {
@@ -142,6 +144,7 @@ function lc_traffic_visit_clock(int $visitorId): array
         $out['time_on_pages_seconds'] = max(0, $endTs - $startTs);
     }
     $out['visitor_left'] = $leftRaw !== '';
+    $out['visit_key'] = lc_traffic_visit_key($visitorId, $startedRaw);
     return $out;
 }
 
@@ -194,6 +197,7 @@ function lc_mark_visitor_on_site(int $visitorId): void
         return;
     }
     lc_ensure_visitor_presence_schema();
+    $before = lc_visit_history_snapshot($visitorId);
     try {
         // A reload / slow page hop sets Left and comes back within seconds: keep
         // the visit clock. Back after a minute (or from another device) is a new
@@ -221,4 +225,5 @@ function lc_mark_visitor_on_site(int $visitorId): void
         ')->execute([$visitorId]);
     } catch (Throwable $e) {
     }
+    lc_visit_history_archive($visitorId, $before);
 }

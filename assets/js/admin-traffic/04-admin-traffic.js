@@ -3,8 +3,8 @@
  */
     function tickVisitTimers() {
         if (bodyEl) {
-            bodyEl.querySelectorAll('.lc-traffic-time[data-visitor-id]').forEach(function (el) {
-                var row = findVisitor(parseInt(el.getAttribute('data-visitor-id'), 10) || 0);
+            bodyEl.querySelectorAll('.lc-traffic-time[data-visit-key]').forEach(function (el) {
+                var row = findVisitByKey(el.getAttribute('data-visit-key') || '');
                 if (!row) return;
                 el.textContent = formatSiteTime(rowTimeSeconds(row));
             });
@@ -14,6 +14,21 @@
             var meta = document.getElementById('lc-traffic-meta-time');
             if (open && meta) meta.textContent = formatSiteTime(rowTimeSeconds(open));
         }
+    }
+
+    function findVisitByKey(key) {
+        for (var i = 0; i < allVisitors.length; i++) {
+            if (visitorKey(allVisitors[i]) === key) return allVisitors[i];
+        }
+        return null;
+    }
+
+    /** Row belongs to this frame's visitor and visit (an older visit's row is its own row). */
+    function rowMatchesFrame(row, uid, vid, visitKey) {
+        var same = (uid && String(row.visitor_uid || '') === uid)
+            || (vid > 0 && (parseInt(row.visitor_id, 10) || 0) === vid);
+        if (!same) return false;
+        return !(visitKey && row.visit_key && String(row.visit_key) !== visitKey);
     }
 
     function setVisitors(visitors, keepPage) {
@@ -131,14 +146,13 @@
         var vid = parseInt(payload.visitor_id, 10) || 0;
         var uid = String(payload.visitor_uid || '');
         var endedCid = parseInt(payload.ended_conversation_id, 10) || 0;
+        var visitKey = String(payload.visit_key || '');
         var status = String(payload.presence || '').toLowerCase() === 'left' ? 'left' : 'browsing';
         var clock = parseInt(payload.time_on_pages_seconds, 10);
         var hit = false;
         allVisitors = allVisitors.map(function (row) {
             var rowCid = parseInt(row.conversation_id, 10) || 0;
-            var sameVisitor = (uid && String(row.visitor_uid || '') === uid)
-                || (vid > 0 && (parseInt(row.visitor_id, 10) || 0) === vid);
-            if (!sameVisitor && !(endedCid > 0 && rowCid === endedCid)) return row;
+            if (!rowMatchesFrame(row, uid, vid, visitKey) && !(endedCid > 0 && rowCid === endedCid)) return row;
             // A newer chat already painted on this row wins over the old close.
             if (endedCid > 0 && rowCid > 0 && rowCid !== endedCid) return row;
             hit = true;
@@ -158,7 +172,7 @@
             delete next._timeAt;
             delete next._timeTicking;
             delete next._timeFrozen;
-            delete frozenSiteTime[String(parseInt(next.visitor_id, 10) || 0)];
+            delete frozenSiteTime[visitorKey(next)];
             stampVisitTimer(next);
             if (activeTab === 'all' && status !== 'left') seenOnSite[visitorKey(next)] = next;
             return next;
@@ -184,11 +198,10 @@
         var uid = String(payload.visitor_uid || '');
         if (vid < 1 && !uid) return false;
         var presence = String(payload.presence || 'browsing').toLowerCase();
-        var key = visitorKey({ visitor_uid: uid, visitor_id: vid });
+        var visitKey = String(payload.visit_key || '');
         var idx = -1;
         for (var i = 0; i < allVisitors.length; i++) {
-            if (visitorKey(allVisitors[i]) === key
-                || (vid > 0 && (parseInt(allVisitors[i].visitor_id, 10) || 0) === vid)) {
+            if (rowMatchesFrame(allVisitors[i], uid, vid, visitKey)) {
                 idx = i;
                 break;
             }
@@ -199,7 +212,20 @@
         var patch = {};
         if (vid > 0) patch.visitor_id = vid;
         if (uid) patch.visitor_uid = uid;
-        if (payload.name || !existing) {
+        if (visitKey) patch.visit_key = visitKey;
+        if (!existing && visitKey) {
+            // New visit of a known visitor: start from the old row's identity, not its visit.
+            for (var j = 0; j < allVisitors.length; j++) {
+                if (rowMatchesFrame(allVisitors[j], uid, vid, '')) {
+                    ['name', 'initials', 'email', 'ip', 'country', 'country_code', 'device', 'device_os',
+                        'device_browser', 'device_label', 'brand_id', 'brand_key', 'brand_name'].forEach(function (f) {
+                        if (allVisitors[j][f] != null) patch[f] = allVisitors[j][f];
+                    });
+                    break;
+                }
+            }
+        }
+        if (payload.name || (!existing && !patch.name)) {
             var name = String(payload.name || 'Visitor');
             patch.name = name;
             patch.initials = (name.replace(/[^A-Za-z0-9]/g, ' ').trim().split(/\s+/).map(function (p) {
@@ -239,8 +265,7 @@
         if (isNaN(clock) && existing) clock = rowTimeSeconds(existing);
         if (!isNaN(clock)) {
             patch.time_on_pages_seconds = Math.max(0, clock);
-            var timerId = String(vid || (existing && existing.visitor_id) || '');
-            if (timerId) delete frozenSiteTime[timerId];
+            delete frozenSiteTime[visitorKey(existing || patch)];
         }
 
         var tabOk = activeTab === 'all'
@@ -259,7 +284,7 @@
             stampVisitTimer(merged);
             allVisitors[idx] = merged;
             if (activeTab === 'all' && status !== 'left') {
-                seenOnSite[key] = merged;
+                seenOnSite[visitorKey(merged)] = merged;
             }
             if (!tabOk && activeTab !== 'all') {
                 allVisitors.splice(idx, 1);
@@ -267,7 +292,7 @@
         } else if (tabOk && status !== 'left') {
             stampVisitTimer(patch);
             allVisitors.unshift(patch);
-            if (activeTab === 'all') seenOnSite[key] = patch;
+            if (activeTab === 'all') seenOnSite[visitorKey(patch)] = patch;
         } else {
             return false;
         }

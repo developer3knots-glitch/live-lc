@@ -38,6 +38,10 @@
             'brand_name' => (string) ($row['brand_name'] ?? ''),
             'time_on_pages_seconds' => $timeSec,
             'visitor_left' => $visitorGone,
+            'visit_key' => $archivedVisitId > 0
+                ? 'a' . $archivedVisitId
+                : ((int) $row['visitor_id']) . '-' . ($startedTs !== false ? $startedTs : 0),
+            'archived' => $archivedVisitId > 0,
             'time_on_pages_label' => lc_format_duration_label($timeSec) ?: '0s',
             'last_seen' => !empty($row['last_seen']) ? lc_to_iso8601($row['last_seen']) : null,
             'returning' => lc_traffic_visitor_is_returning($row),

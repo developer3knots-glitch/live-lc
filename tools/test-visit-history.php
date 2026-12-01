@@ -1,0 +1,154 @@
+<?php
+/**
+ * Per-visit Traffic rows: visitor_visit_history archiving, against a THROWAWAY database.
+ *   LC_TEST_DSN="mysql:host=127.0.0.1;port=3417;dbname=lc_visits_test" php tools/test-visit-history.php
+ * Refuses any database whose name does not start with lc_visits_test (drops its tables).
+ */
+$dsn = (string) getenv('LC_TEST_DSN');
+if (!preg_match('/dbname=(lc_visits_test\w*)/', $dsn)) {
+    fwrite(STDERR, "LC_TEST_DSN must point at a dbname starting with lc_visits_test\n");
+    exit(2);
+}
+
+function lc_db(): PDO
+{
+    static $pdo = null;
+    if ($pdo === null) {
+        $pdo = new PDO((string) getenv('LC_TEST_DSN'), (string) (getenv('LC_TEST_DB_USER') ?: 'root'), (string) getenv('LC_TEST_DB_PASS'), [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $pdo->exec("SET time_zone = '+00:00'");
+    }
+    return $pdo;
+}
+
+require_once __DIR__ . '/../includes/pageviews/01-part.php';
+require_once __DIR__ . '/../includes/pageviews/09-part.php';
+
+$db = lc_db();
+$db->exec('DROP TABLE IF EXISTS visitors, visitor_page_views, visitor_visit_history');
+$db->exec('CREATE TABLE visitors (id INT AUTO_INCREMENT PRIMARY KEY, created_at DATETIME NULL, last_seen DATETIME NULL)');
+$db->exec('CREATE TABLE visitor_page_views (id INT AUTO_INCREMENT PRIMARY KEY, visitor_id INT, brand_id INT, page_url VARCHAR(500), visited_at DATETIME)');
+lc_ensure_visitor_presence_schema();
+
+$fail = 0;
+function check(string $name, bool $ok, string $detail = ''): void
+{
+    global $fail;
+    echo ($ok ? 'ok   ' : 'FAIL ') . $name . ($ok || $detail === '' ? '' : ' -- ' . $detail) . "\n";
+    if (!$ok) {
+        $fail++;
+    }
+}
+
+function ago(int $sec): ?string
+{
+    return $sec < 0 ? null : gmdate('Y-m-d H:i:s', time() - $sec);
+}
+
+function visitor(int $startedAgo, int $seenAgo, int $leftAgo): int
+{
+    lc_db()->prepare('INSERT INTO visitors (created_at, visit_started_at, last_seen, left_site_at) VALUES (?, ?, ?, ?)')
+        ->execute([ago($startedAgo), ago($startedAgo), ago($seenAgo), ago($leftAgo)]);
+    return (int) lc_db()->lastInsertId();
+}
+
+function row(int $id): array
+{
+    $s = lc_db()->prepare('SELECT * FROM visitors WHERE id = ?');
+    $s->execute([$id]);
+    return $s->fetch() ?: [];
+}
+
+function history(int $id): array
+{
+    $s = lc_db()->prepare('SELECT * FROM visitor_visit_history WHERE visitor_id = ? ORDER BY id');
+    $s->execute([$id]);
+    return $s->fetchAll();
+}
+
+// Left 2 minutes ago and comes back: the old visit becomes its own row.
+$v = visitor(600, 120, 120);
+$oldStart = row($v)['visit_started_at'];
+$oldLeft = row($v)['left_site_at'];
+$db->prepare('INSERT INTO visitor_page_views (visitor_id, brand_id, page_url, visited_at) VALUES (?, 7, ?, ?)')
+    ->execute([$v, 'https://shop.test/pricing', ago(130)]);
+lc_mark_visitor_on_site($v);
+$h = history($v);
+$now = row($v);
+check('return after leaving archives the old visit', count($h) === 1, json_encode($h));
+check('archived visit keeps its start and end', ($h[0]['started_at'] ?? '') === $oldStart && ($h[0]['ended_at'] ?? '') === $oldLeft, json_encode($h));
+check('archived visit has its brand and last page', (int) ($h[0]['brand_id'] ?? 0) === 7 && ($h[0]['page_url'] ?? '') === 'https://shop.test/pricing', json_encode($h));
+check('visitor row starts a new visit', $now['visit_started_at'] !== $oldStart && $now['left_site_at'] === null, json_encode($now));
+check('visit key changes with the new visit', lc_traffic_visit_clock($v)['visit_key'] !== lc_traffic_visit_key($v, $oldStart));
+
+// Running the same archive again (a concurrent request with the same snapshot) adds nothing.
+lc_visit_history_archive($v, ['visit_started_at' => $oldStart, 'left_site_at' => $oldLeft, 'last_seen' => $oldLeft]);
+check('duplicate archive is ignored', count(history($v)) === 1);
+
+// Reload: left 10 s ago and back, same visit, no history row.
+$v = visitor(300, 10, 10);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_on_site($v);
+check('reload keeps the visit', row($v)['visit_started_at'] === $start && history($v) === []);
+
+// Active visitor heartbeat: nothing archived.
+$v = visitor(300, 5, -1);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_on_site($v);
+check('heartbeat keeps the visit', row($v)['visit_started_at'] === $start && history($v) === []);
+
+// Crashed tab (no leave beacon), quiet 6 minutes: old visit ends at last_seen.
+$v = visitor(900, 360, -1);
+$seen = row($v)['last_seen'];
+lc_mark_visitor_on_site($v);
+$h = history($v);
+check('cold return archives the visit ending at last_seen', count($h) === 1 && $h[0]['ended_at'] === $seen, json_encode($h));
+
+// Pageview after 5+ minutes quiet goes through lc_mark_visitor_visit_started.
+$v = visitor(1200, 400, 400);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_visit_started($v);
+$h = history($v);
+check('visit_started archives the previous visit', count($h) === 1 && $h[0]['started_at'] === $start, json_encode($h));
+
+// Three visits in a row: two history rows plus the live one.
+$v = visitor(3000, 2400, 2400);
+lc_mark_visitor_on_site($v);
+$db->prepare('UPDATE visitors SET visit_started_at = ?, left_site_at = ?, last_seen = ? WHERE id = ?')->execute([ago(1800), ago(1500), ago(1500), $v]);
+lc_mark_visitor_on_site($v);
+check('each return adds one history row', count(history($v)) === 2, json_encode(history($v)));
+
+// The Traffic API history query, run as written in api/agent-traffic.php.
+$src = (string) file_get_contents(__DIR__ . '/../api/agent-traffic.php');
+if (preg_match('/\$histStmt = \$db->prepare\("(.+?)"\);/s', $src, $m)) {
+    foreach (['visitor_uid VARCHAR(80)', 'name VARCHAR(80)', 'email VARCHAR(80)', 'ip_address VARCHAR(45)', 'ipv4_address VARCHAR(45)', 'country VARCHAR(80)', 'user_agent VARCHAR(255)', 'page_url VARCHAR(500)'] as $col) {
+        $db->exec('ALTER TABLE visitors ADD COLUMN ' . $col . ' NULL');
+    }
+    $db->exec('DROP TABLE IF EXISTS brands');
+    $db->exec('CREATE TABLE brands (id INT PRIMARY KEY, account_id INT, name VARCHAR(80), brand_key VARCHAR(40))');
+    $db->exec("INSERT INTO brands VALUES (7, 1, 'Shop', 'shop')");
+    $first = history((int) $db->query('SELECT MIN(visitor_id) FROM visitor_visit_history')->fetchColumn())[0];
+    $db->prepare("UPDATE visitors SET name = 'Ali' WHERE id = ?")->execute([$first['visitor_id']]);
+    $leftSec = 86400;
+    foreach ([
+        'brand' => ['brand_id = ?', [7], '', []],
+        'account + search' => ['brand_id IN (SELECT id FROM brands WHERE account_id = ?)', [1], ' AND (v.name LIKE ? OR v.email LIKE ? OR v.ip_address LIKE ? OR v.country LIKE ? OR v.page_url LIKE ?)', array_fill(0, 5, '%Ali%')],
+    ] as $label => [$brandSql, $brandParams, $searchSql, $searchParams]) {
+        $sql = str_replace(['{$brandSql}', '{$leftSec}', '{$searchSql}'], [$brandSql, (string) $leftSec, $searchSql], $m[1]);
+        try {
+            $st = $db->prepare($sql);
+            $st->execute(array_merge($brandParams, $searchParams));
+            $rows = $st->fetchAll();
+            check("traffic history query ($label)", count($rows) === 1 && (int) $rows[0]['archived_visit_id'] === (int) $first['id'] && $rows[0]['brand_name'] === 'Shop', json_encode($rows));
+        } catch (Throwable $e) {
+            check("traffic history query ($label)", false, $e->getMessage());
+        }
+    }
+} else {
+    check('traffic history query found in api/agent-traffic.php', false);
+}
+
+echo $fail === 0 ? "\nall passed\n" : "\n$fail failed\n";
+exit($fail === 0 ? 0 : 1);

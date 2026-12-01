@@ -119,6 +119,9 @@
     if (function_exists('lc_traffic_current_visit_bursts')) {
         $longVisitIds = [];
         foreach ($rows as $row) {
+            if (!empty($row['archived_visit_id'])) {
+                continue;
+            }
             $vid = (int) ($row['visitor_id'] ?? 0);
             $startedRaw = trim((string) ($row['visit_started_at'] ?? ''));
             $startedTs = $startedRaw !== '' ? strtotime($startedRaw . ' UTC') : false;

@@ -80,9 +80,11 @@
             var nameEl = document.querySelector('.lc-agent-name');
             agentName = nameEl ? String(nameEl.textContent || '').trim() : '';
         }
-        // Only this visitor's row: another device on the same IP is its own visit.
+        // Only this visitor's current visit: another device on the same IP is its own
+        // visit, and their earlier visits stay Left.
         allVisitors = allVisitors.map(function (row) {
             if ((parseInt(row.visitor_id, 10) || 0) !== visitorId) return row;
+            if (row.status === 'left' || row.archived) return row;
             return Object.assign({}, row, {
                 status: 'chatting',
                 activity_label: 'Chatting',
