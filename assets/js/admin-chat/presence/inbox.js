@@ -83,6 +83,10 @@
             }
         }
         if (!changed) return;
+        if (conversationRowStatus(conversationId) === 'closed') {
+            // Browsing ↔ Left moves the row between sections; the paint key makes this a no-op otherwise.
+            paintConversationList(filterConversations(lastConversations));
+        }
         var el = listEl ? listEl.querySelector('.lc-chat-item[data-id="' + conversationId + '"]') : null;
         if (el) {
             var foot = el.querySelector('.lc-chat-item-foot');

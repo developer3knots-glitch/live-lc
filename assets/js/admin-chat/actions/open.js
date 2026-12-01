@@ -187,6 +187,19 @@
                 paintConversationList(filterConversations(lastConversations));
             }
         }
+        // Leaving a closed chat whose visitor already left: it only stayed because it was open.
+        if (previousId && previousId !== id && !previousBlocked) {
+            var leftRow = null;
+            for (var li = 0; li < (lastConversations || []).length; li++) {
+                if ((parseInt(lastConversations[li].id, 10) || 0) === previousId) { leftRow = lastConversations[li]; break; }
+            }
+            if (leftRow && String(leftRow.status || '') === 'closed' && inboxRowMayPurge(leftRow, currentTab)) {
+                lastConversations = lastConversations.filter(function (row) {
+                    return (parseInt(row.id, 10) || 0) !== previousId;
+                });
+                paintConversationList(filterConversations(lastConversations));
+            }
+        }
         // Leaving a blocked chat → History (gone from inbox)
         if (previousId && previousId !== id && previousBlocked) {
             archiveBlockedConversation(previousId);

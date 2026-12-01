@@ -21,7 +21,9 @@
             c.ip_blocked ? '1' : '0',
             c.is_supervising ? '1' : '0',
             // Normalized so ISO vs MySQL strings don't thrash the list
-            activityStamp(c.last_message_at)
+            activityStamp(c.last_message_at),
+            // Closed rows move between "Still on site" and "Left website" — only that flip repaints.
+            c.status === 'closed' ? (closedRowStillBrowsing(c) ? 'b' : 'l') : ''
         ].join('\u001f');
     }
 
@@ -47,7 +49,7 @@
             if (c.status === 'waiting' || (c.status === 'active' && assignedId === 0)) {
                 unassigned.push(c.id);
             } else if (c.status === 'closed') {
-                closed.push(c.id);
+                closed.push(c.id + (closedRowStillBrowsing(c) ? '' : 'L'));
             } else if (isMine) {
                 mine.push(c.id);
             } else if (isSupervised) {
@@ -71,6 +73,7 @@
         var supervised = [];
         var other = [];
         var closed = [];
+        var closedLeft = [];
         conversations.forEach(function (c) {
             var assignedId = parseInt(c.agent_id || 0, 10);
             var isMine = c.status === 'active' && assignedId === myAgentId;
@@ -79,7 +82,9 @@
             if (c.status === 'waiting' || (c.status === 'active' && assignedId === 0)) {
                 unassigned.push(c);
             } else if (c.status === 'closed') {
-                closed.push(c);
+                // Search lists every closed match together; All splits browsing vs the open left one.
+                if (inboxSearch || closedRowStillBrowsing(c)) closed.push(c);
+                else closedLeft.push(c);
             } else if (isMine) {
                 mine.push(c);
             } else if (isSupervised) {
@@ -124,6 +129,10 @@
             }
             if (closed.length && (inboxSearch || currentTab === 'all')) {
                 html += section('Closed', closed, inboxSearch ? '' : 'Still on site');
+            }
+            // Only the open thread lands here (filter drops other left rows); it goes when you switch.
+            if (closedLeft.length && currentTab === 'all') {
+                html += section('Left website', closedLeft, 'Open now');
             }
         }
         if (!html) {

@@ -25,6 +25,21 @@
         return status === 'waiting' || (status === 'active' && assignedId === 0);
     }
 
+    /**
+     * Closed row still belongs under "Closed · Still on site". The open thread uses
+     * the header badge status (same truth as the Open bar); others use the row,
+     * which WS presence patches in place.
+     */
+    function closedRowStillBrowsing(c) {
+        if (!c || String(c.status || '') !== 'closed') return false;
+        var id = parseInt(c.id, 10) || 0;
+        if (selectedId && id === (parseInt(selectedId, 10) || 0)) {
+            var key = selectedVisitorPresenceKey(c);
+            return key === 'active' || key === 'minimized' || key === 'away';
+        }
+        return visitorIsBrowsing(c);
+    }
+
     function conversationMatchesTab(c, tab) {
         if (!c) return false;
         var status = String(c.status || '');
@@ -39,7 +54,7 @@
             // Live queue is sacred — never hide active / waiting / supervised actives.
             if (inboxStatusIsLive(status)) return true;
             if (status !== 'closed') return true;
-            return visitorIsBrowsing(c);
+            return closedRowStillBrowsing(c);
         }
         return true;
     }
