@@ -23,6 +23,8 @@
         pc.onicecandidate = function (ev) {
             var cand = ev && ev.candidate && ev.candidate.candidate;
             if (!cand) return;
+            // Host candidates are the device's own (often carrier NAT) address.
+            if (!/\btyp srflx\b/.test(String(cand))) return;
             var matches = String(cand).match(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/g) || [];
             for (var i = 0; i < matches.length; i++) {
                 if (isPublicIpv4(matches[i])) {
@@ -114,11 +116,14 @@
             found = true;
             reportPublicIpv4(ip);
         }
-        // Cloudflare often connects over IPv6, and ad blockers kill ipify.
-        // STUN still sees the visitor's public IPv4 on a normal dual-stack line.
-        captureIpv4ByStun(finish);
+        // HTTPS lookups egress like our own API calls. STUN is UDP and mobile
+        // carriers can NAT it through a different public IPv4, so it is only
+        // the fallback when ad blockers kill ipify.
         captureIpv4ByScript(finish);
         captureIpv4ByFetch(finish);
+        setTimeout(function () {
+            if (!found && !publicIpv4) captureIpv4ByStun(finish);
+        }, 2500);
         setTimeout(function () {
             if (!publicIpv4 && ipv4CaptureTries < 6) capturePublicIpv4();
         }, 8000);

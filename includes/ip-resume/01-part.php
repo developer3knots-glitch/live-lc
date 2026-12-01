@@ -100,6 +100,15 @@ function lc_visitor_for_current_ip($visitor, string $visitorUid, string $current
         }
     }
 
+    // This browser now lives under the new uid; the old row is no longer on the site.
+    if ($visitorId > 0) {
+        try {
+            lc_db()->prepare('UPDATE visitors SET left_site_at = UTC_TIMESTAMP() WHERE id = ? AND left_site_at IS NULL')
+                ->execute([$visitorId]);
+        } catch (Throwable $e) {
+        }
+    }
+
     // New public IP → mint a fresh visitor identity. Never merge two IPs into one row.
     $newUid = 'v_' . bin2hex(random_bytes(8)) . '_' . substr((string) time(), -6);
 

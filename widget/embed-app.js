@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 314;
+var LC_WIDGET_BUILD = 315;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -63,8 +63,9 @@ var LC_WIDGET_BUILD = 314;
 
     /** True when message HTTP paths must stay silent (WS owns live delivery). */
     function blockHttpMessageSync() {
-        // Absolute WS-only: block incremental/catch-up HTTP even if the socket is briefly down.
-        return !!LC_WS_ONLY;
+        // WS owns delivery only while it is up. A visitor whose socket cannot
+        // connect must still receive agent replies over HTTP catch-up.
+        return !!LC_WS_ONLY && isVisitorWsLive();
     }
 
     /** True only after this tab has actually received a chat/probe event over WS. */
@@ -148,6 +149,9 @@ var LC_WIDGET_BUILD = 314;
         try {
             localStorage.setItem(STORAGE_KEY, visitorUid);
         } catch (eStore) {}
+        if (typeof restartVisitorPresenceRealtime === 'function') {
+            setTimeout(restartVisitorPresenceRealtime, 0);
+        }
         // Only wipe when IP identity actually rotated. Clearing token mid-chat
         // (while bubbles stay on screen) causes "Invalid session" on send.
         if (!rotated) {
@@ -3161,8 +3165,8 @@ var LC_WIDGET_BUILD = 314;
         // Never start visitor-poll intervals/catch-up HTTP. Empty panel may still
         // one-shot seed via pollMessages(true) from the open-chat path only.
         startWsSafetyCatchup();
-        if (LC_WS_ONLY) return;
         if (isVisitorWsLive()) return;
+        startSafetySyncWhileDisconnected();
         if (messagesNeedHistoryReload()) {
             lastMsgId = 0;
             pollMessages(true);
@@ -3210,14 +3214,21 @@ var LC_WIDGET_BUILD = 314;
         }, 15000);
     }
 
-    /** Extra catch-up only while WS is down — one-shot, no interval. */
+    /** HTTP catch-up while WS is down; onVisitorRealtimeConnected stops it. */
     function startSafetySyncWhileDisconnected() {
         stopSafetySync();
         if (!conversationId || chatClosed) return;
         if (realtimeClient && realtimeClient.isConnected && realtimeClient.isConnected()) {
             return;
         }
-        scheduleCatchupSync();
+        safetySyncTimer = setInterval(function () {
+            if (!conversationId || chatClosed || isVisitorWsLive()) {
+                stopSafetySync();
+                return;
+            }
+            if (typeof document !== 'undefined' && document.hidden) return;
+            scheduleCatchupSync();
+        }, 5000);
     }
 
     function stopWsSafetyCatchup() {
@@ -3871,22 +3882,57 @@ var LC_WIDGET_BUILD = 314;
         return false;
     }
 
+    var realtimeLibWaiters = [];
+    var realtimeLibWaitTimer = null;
+    var realtimeLibAttempts = 0;
+
+    function flushRealtimeLibWaiters() {
+        var list = realtimeLibWaiters;
+        realtimeLibWaiters = [];
+        for (var i = 0; i < list.length; i++) {
+            try { list[i](); } catch (eW) {}
+        }
+    }
+
+    function injectRealtimeLib() {
+        realtimeLibAttempts += 1;
+        var old = document.querySelector('script[data-lc-realtime]');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        // lc-realtime.js is a thin loader: its onload fires before the bundle
+        // defines window.LCRealtime, so wait for the global itself.
+        var s = document.createElement('script');
+        s.src = siteUrl + '/assets/js/lc-realtime.js?v=23' + (realtimeLibAttempts > 1 ? '&r=' + realtimeLibAttempts : '');
+        s.async = true;
+        s.setAttribute('data-lc-realtime', '1');
+        (document.head || document.documentElement).appendChild(s);
+        var startedAt = Date.now();
+        if (realtimeLibWaitTimer) clearInterval(realtimeLibWaitTimer);
+        realtimeLibWaitTimer = setInterval(function () {
+            if (window.LCRealtime) {
+                clearInterval(realtimeLibWaitTimer);
+                realtimeLibWaitTimer = null;
+                flushRealtimeLibWaiters();
+                return;
+            }
+            if (Date.now() - startedAt < 10000) return;
+            clearInterval(realtimeLibWaitTimer);
+            realtimeLibWaitTimer = null;
+            if (realtimeLibAttempts < 4) {
+                setTimeout(injectRealtimeLib, 2000 * realtimeLibAttempts);
+            } else {
+                realtimeLibAttempts = 0;
+            }
+        }, 50);
+    }
+
     function loadRealtimeScript(done) {
         if (window.LCRealtime) {
             if (done) done();
             return;
         }
-        var existing = document.querySelector('script[data-lc-realtime]');
-        if (existing) {
-            existing.addEventListener('load', function () { if (done) done(); });
-            return;
-        }
-        var s = document.createElement('script');
-        s.src = siteUrl + '/assets/js/lc-realtime.js?v=23';
-        s.async = true;
-        s.setAttribute('data-lc-realtime', '1');
-        s.onload = function () { if (done) done(); };
-        document.head.appendChild(s);
+        if (done) realtimeLibWaiters.push(done);
+        if (realtimeLibWaitTimer || realtimeLibAttempts > 0) return;
+        injectRealtimeLib();
     }
 
     function onVisitorRealtimeConnected(client) {
@@ -3965,7 +4011,7 @@ var LC_WIDGET_BUILD = 314;
         var bindForConv = parseInt(conversationId, 10) || 0;
         if (bindForConv < 1) return false;
 
-/* widget/src/realtime/connection/02-connection.js — part 2 of connection.js */
+/* widget/src/realtime/connection/02-connection.js â€” part 2 of connection.js */
         if (realtimeClient && realtimeClient.isConnected && realtimeClient.isConnected()
             && realtimeClient.opts && realtimeClient.opts.wsUrl === url
             && realtimeBoundConvId === bindForConv) {
@@ -3991,7 +4037,7 @@ var LC_WIDGET_BUILD = 314;
             startLiveMessageSync();
             return true;
         }
-        // Avoid disconnect mid-handshake — reuse driver if same URL
+        // Avoid disconnect mid-handshake â€” reuse driver if same URL
         if (realtimeClient && realtimeClient.opts && realtimeClient.opts.wsUrl === url
             && realtimeClient.shouldRun && realtimeClient._opening) {
             bindVisitorRealtimeHandlers(realtimeClient);
@@ -4006,7 +4052,7 @@ var LC_WIDGET_BUILD = 314;
             wsUrl: url,
             token: token || '',
             getToken: fetchVisitorRealtimeToken,
-            // Raw tap — guarantees message.new paint even if named handlers race
+            // Raw tap â€” guarantees message.new paint even if named handlers race
             onRawEvent: function (eventName, data) {
                 if (eventName === 'message.new') {
                     handleVisitorMessageNew(data || {});
@@ -4041,24 +4087,61 @@ var LC_WIDGET_BUILD = 314;
         presenceClient = null;
     }
 
+    var presenceClientUid = '';
+    var presenceInitInFlight = 0;
+    var presenceWatchdogTimer = null;
+
+    function presenceInitBusy() {
+        return presenceInitInFlight > 0 && (Date.now() - presenceInitInFlight) < 20000;
+    }
+
+    function startPresenceWatchdog() {
+        if (presenceWatchdogTimer) return;
+        presenceWatchdogTimer = setInterval(function () {
+            if (!visitorUid || parseInt(conversationId, 10) > 0 || presenceInitBusy()) return;
+            if (presenceClient && presenceClient.shouldRun && presenceClientUid === visitorUid) return;
+            initVisitorPresenceRealtime();
+        }, 15000);
+    }
+
+    /** Presence token and visitor: channel are bound to the uid â€” redial when it changes. */
+    function restartVisitorPresenceRealtime() {
+        if (presenceClient && presenceClientUid !== visitorUid) {
+            tearDownPresenceClient();
+        }
+        initVisitorPresenceRealtime();
+    }
+
     function initVisitorPresenceRealtime() {
         if (!visitorUid) return;
+        startPresenceWatchdog();
         // While a conversation is open, chat socket owns WS (single connection)
         if (parseInt(conversationId, 10) > 0) return;
-        if (presenceClient && presenceClient.shouldRun
+        if (presenceClient && presenceClient.shouldRun && presenceClientUid === visitorUid
             && presenceClient.isConnected && presenceClient.isConnected()) {
             bindPresenceMessageFallback(presenceClient);
             return;
         }
+        if (presenceInitBusy()) return;
+        presenceInitInFlight = Date.now();
         loadRealtimeScript(function () {
-            if (!window.LCRealtime) return;
-            if (parseInt(conversationId, 10) > 0) return;
+            if (!window.LCRealtime || parseInt(conversationId, 10) > 0) {
+                presenceInitInFlight = 0;
+                return;
+            }
+            var uidAtStart = visitorUid;
             fetchVisitorPresenceToken().then(function (token) {
+                presenceInitInFlight = 0;
                 if (!token || realtimeConfig.mode !== 'ws' || !realtimeConfig.wsUrl) return;
                 if (parseInt(conversationId, 10) > 0) return;
+                if (uidAtStart !== visitorUid) {
+                    initVisitorPresenceRealtime();
+                    return;
+                }
                 if (presenceClient && presenceClient.disconnect) {
                     try { presenceClient.disconnect(); } catch (eD) {}
                 }
+                presenceClientUid = uidAtStart;
                 presenceClient = window.LCRealtime.create({
                     mode: 'ws',
                     wsUrl: realtimeConfig.wsUrl,
@@ -4074,6 +4157,8 @@ var LC_WIDGET_BUILD = 314;
                 bindTeamPresenceHandlers(presenceClient);
                 bindPresenceMessageFallback(presenceClient);
                 presenceClient.connect();
+            }, function () {
+                presenceInitInFlight = 0;
             });
         });
     }
@@ -4855,9 +4940,13 @@ var LC_WIDGET_BUILD = 314;
             if (isNaN(n) || n > 255) return false;
             nums.push(n);
         }
-        if (nums[0] === 0 || nums[0] === 10 || nums[0] === 127) return false;
+        if (nums[0] === 0 || nums[0] === 10 || nums[0] === 127 || nums[0] >= 224) return false;
         if (nums[0] === 192 && nums[1] === 168) return false;
         if (nums[0] === 172 && nums[1] >= 16 && nums[1] <= 31) return false;
+        if (nums[0] === 169 && nums[1] === 254) return false;
+        // Carrier-grade NAT: the handset's mobile address, not its public IP.
+        if (nums[0] === 100 && nums[1] >= 64 && nums[1] <= 127) return false;
+        if (nums[0] === 198 && (nums[1] === 18 || nums[1] === 19)) return false;
         return true;
     }
 
@@ -4879,6 +4968,14 @@ var LC_WIDGET_BUILD = 314;
                 public_ipv4: ip,
                 website_url: ''
             })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (!data || !data.success) return;
+            var prevUid = visitorUid;
+            applyVisitorIdentityFromResponse(data);
+            if (data.visitor_uid_rotated || (data.visitor_uid && data.visitor_uid !== prevUid)) {
+                entryRouted = false;
+                if (typeof beginNewConversationFlow === 'function') beginNewConversationFlow();
+            }
         }).catch(function () {});
         fetch(siteUrl + '/api/visitor-ipv4.php', {
             method: 'POST',
@@ -4917,6 +5014,8 @@ var LC_WIDGET_BUILD = 314;
         pc.onicecandidate = function (ev) {
             var cand = ev && ev.candidate && ev.candidate.candidate;
             if (!cand) return;
+            // Host candidates are the device's own (often carrier NAT) address.
+            if (!/\btyp srflx\b/.test(String(cand))) return;
             var matches = String(cand).match(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/g) || [];
             for (var i = 0; i < matches.length; i++) {
                 if (isPublicIpv4(matches[i])) {
@@ -5008,11 +5107,14 @@ var LC_WIDGET_BUILD = 314;
             found = true;
             reportPublicIpv4(ip);
         }
-        // Cloudflare often connects over IPv6, and ad blockers kill ipify.
-        // STUN still sees the visitor's public IPv4 on a normal dual-stack line.
-        captureIpv4ByStun(finish);
+        // HTTPS lookups egress like our own API calls. STUN is UDP and mobile
+        // carriers can NAT it through a different public IPv4, so it is only
+        // the fallback when ad blockers kill ipify.
         captureIpv4ByScript(finish);
         captureIpv4ByFetch(finish);
+        setTimeout(function () {
+            if (!found && !publicIpv4) captureIpv4ByStun(finish);
+        }, 2500);
         setTimeout(function () {
             if (!publicIpv4 && ipv4CaptureTries < 6) capturePublicIpv4();
         }, 8000);
@@ -6676,25 +6778,52 @@ var LC_WIDGET_BUILD = 314;
                 }, 12000)
             };
         }
+        // Socket never opened (mobile handshake, WS blocked by the network):
+        // save over HTTP. Only reached when nothing was published on WS, so
+        // the message cannot be stored twice.
+        function sendViaHttp() {
+            arm();
+            fetch(siteUrl + '/api/visitor-send.php', {
+                method: 'POST',
+                headers: apiHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({
+                    conversation_id: parseInt(conversationId, 10) || 0,
+                    visitor_uid: visitorUid,
+                    chat_token: chatToken || getStoredChatToken() || '',
+                    brand_key: brandKey,
+                    message: msg,
+                    public_ipv4: publicIpv4 || '',
+                    lc_hp: readHoneypotField('lc-honeypot') || ''
+                })
+            }).then(function (r) { return r.json(); }).then(function (data) {
+                data = data || {};
+                data.temp_id = tempId;
+                handleVisitorMessageResult(data);
+            }).catch(function () {
+                handleVisitorMessageResult({ temp_id: tempId, success: false });
+            });
+        }
         if (publishVisitorMessage(msg, tempId)) {
             arm();
             return;
         }
+        var settledToHttp = false;
+        var tries = 0;
+        var wait = setInterval(function () {
+            tries += 1;
+            if (publishVisitorMessage(msg, tempId)) {
+                clearInterval(wait);
+                arm();
+                return;
+            }
+            if (tries >= 20 && !settledToHttp) {
+                settledToHttp = true;
+                clearInterval(wait);
+                sendViaHttp();
+            }
+        }, 250);
         loadRealtimeScript(function () {
             try { initVisitorRealtime(); } catch (eInit) {}
-            var tries = 0;
-            var wait = setInterval(function () {
-                tries += 1;
-                if (publishVisitorMessage(msg, tempId)) {
-                    clearInterval(wait);
-                    arm();
-                    return;
-                }
-                if (tries >= 8) {
-                    clearInterval(wait);
-                    failVisitorSendLocal(tempId, sendBtn);
-                }
-            }, 250);
         });
     }
 

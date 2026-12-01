@@ -1,6 +1,6 @@
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 314;
+var LC_WIDGET_BUILD = 315;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -52,8 +52,9 @@ var LC_WIDGET_BUILD = 314;
 
     /** True when message HTTP paths must stay silent (WS owns live delivery). */
     function blockHttpMessageSync() {
-        // Absolute WS-only: block incremental/catch-up HTTP even if the socket is briefly down.
-        return !!LC_WS_ONLY;
+        // WS owns delivery only while it is up. A visitor whose socket cannot
+        // connect must still receive agent replies over HTTP catch-up.
+        return !!LC_WS_ONLY && isVisitorWsLive();
     }
 
     /** True only after this tab has actually received a chat/probe event over WS. */
@@ -137,6 +138,9 @@ var LC_WIDGET_BUILD = 314;
         try {
             localStorage.setItem(STORAGE_KEY, visitorUid);
         } catch (eStore) {}
+        if (typeof restartVisitorPresenceRealtime === 'function') {
+            setTimeout(restartVisitorPresenceRealtime, 0);
+        }
         // Only wipe when IP identity actually rotated. Clearing token mid-chat
         // (while bubbles stay on screen) causes "Invalid session" on send.
         if (!rotated) {

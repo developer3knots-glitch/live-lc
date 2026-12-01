@@ -65,8 +65,8 @@
         // Never start visitor-poll intervals/catch-up HTTP. Empty panel may still
         // one-shot seed via pollMessages(true) from the open-chat path only.
         startWsSafetyCatchup();
-        if (LC_WS_ONLY) return;
         if (isVisitorWsLive()) return;
+        startSafetySyncWhileDisconnected();
         if (messagesNeedHistoryReload()) {
             lastMsgId = 0;
             pollMessages(true);
@@ -114,14 +114,21 @@
         }, 15000);
     }
 
-    /** Extra catch-up only while WS is down — one-shot, no interval. */
+    /** HTTP catch-up while WS is down; onVisitorRealtimeConnected stops it. */
     function startSafetySyncWhileDisconnected() {
         stopSafetySync();
         if (!conversationId || chatClosed) return;
         if (realtimeClient && realtimeClient.isConnected && realtimeClient.isConnected()) {
             return;
         }
-        scheduleCatchupSync();
+        safetySyncTimer = setInterval(function () {
+            if (!conversationId || chatClosed || isVisitorWsLive()) {
+                stopSafetySync();
+                return;
+            }
+            if (typeof document !== 'undefined' && document.hidden) return;
+            scheduleCatchupSync();
+        }, 5000);
     }
 
     function stopWsSafetyCatchup() {

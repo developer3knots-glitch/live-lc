@@ -70,25 +70,52 @@
                 }, 12000)
             };
         }
+        // Socket never opened (mobile handshake, WS blocked by the network):
+        // save over HTTP. Only reached when nothing was published on WS, so
+        // the message cannot be stored twice.
+        function sendViaHttp() {
+            arm();
+            fetch(siteUrl + '/api/visitor-send.php', {
+                method: 'POST',
+                headers: apiHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({
+                    conversation_id: parseInt(conversationId, 10) || 0,
+                    visitor_uid: visitorUid,
+                    chat_token: chatToken || getStoredChatToken() || '',
+                    brand_key: brandKey,
+                    message: msg,
+                    public_ipv4: publicIpv4 || '',
+                    lc_hp: readHoneypotField('lc-honeypot') || ''
+                })
+            }).then(function (r) { return r.json(); }).then(function (data) {
+                data = data || {};
+                data.temp_id = tempId;
+                handleVisitorMessageResult(data);
+            }).catch(function () {
+                handleVisitorMessageResult({ temp_id: tempId, success: false });
+            });
+        }
         if (publishVisitorMessage(msg, tempId)) {
             arm();
             return;
         }
+        var settledToHttp = false;
+        var tries = 0;
+        var wait = setInterval(function () {
+            tries += 1;
+            if (publishVisitorMessage(msg, tempId)) {
+                clearInterval(wait);
+                arm();
+                return;
+            }
+            if (tries >= 20 && !settledToHttp) {
+                settledToHttp = true;
+                clearInterval(wait);
+                sendViaHttp();
+            }
+        }, 250);
         loadRealtimeScript(function () {
             try { initVisitorRealtime(); } catch (eInit) {}
-            var tries = 0;
-            var wait = setInterval(function () {
-                tries += 1;
-                if (publishVisitorMessage(msg, tempId)) {
-                    clearInterval(wait);
-                    arm();
-                    return;
-                }
-                if (tries >= 8) {
-                    clearInterval(wait);
-                    failVisitorSendLocal(tempId, sendBtn);
-                }
-            }, 250);
         });
     }
 

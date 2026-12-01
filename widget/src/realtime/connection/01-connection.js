@@ -101,22 +101,57 @@
         return false;
     }
 
+    var realtimeLibWaiters = [];
+    var realtimeLibWaitTimer = null;
+    var realtimeLibAttempts = 0;
+
+    function flushRealtimeLibWaiters() {
+        var list = realtimeLibWaiters;
+        realtimeLibWaiters = [];
+        for (var i = 0; i < list.length; i++) {
+            try { list[i](); } catch (eW) {}
+        }
+    }
+
+    function injectRealtimeLib() {
+        realtimeLibAttempts += 1;
+        var old = document.querySelector('script[data-lc-realtime]');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        // lc-realtime.js is a thin loader: its onload fires before the bundle
+        // defines window.LCRealtime, so wait for the global itself.
+        var s = document.createElement('script');
+        s.src = siteUrl + '/assets/js/lc-realtime.js?v=23' + (realtimeLibAttempts > 1 ? '&r=' + realtimeLibAttempts : '');
+        s.async = true;
+        s.setAttribute('data-lc-realtime', '1');
+        (document.head || document.documentElement).appendChild(s);
+        var startedAt = Date.now();
+        if (realtimeLibWaitTimer) clearInterval(realtimeLibWaitTimer);
+        realtimeLibWaitTimer = setInterval(function () {
+            if (window.LCRealtime) {
+                clearInterval(realtimeLibWaitTimer);
+                realtimeLibWaitTimer = null;
+                flushRealtimeLibWaiters();
+                return;
+            }
+            if (Date.now() - startedAt < 10000) return;
+            clearInterval(realtimeLibWaitTimer);
+            realtimeLibWaitTimer = null;
+            if (realtimeLibAttempts < 4) {
+                setTimeout(injectRealtimeLib, 2000 * realtimeLibAttempts);
+            } else {
+                realtimeLibAttempts = 0;
+            }
+        }, 50);
+    }
+
     function loadRealtimeScript(done) {
         if (window.LCRealtime) {
             if (done) done();
             return;
         }
-        var existing = document.querySelector('script[data-lc-realtime]');
-        if (existing) {
-            existing.addEventListener('load', function () { if (done) done(); });
-            return;
-        }
-        var s = document.createElement('script');
-        s.src = siteUrl + '/assets/js/lc-realtime.js?v=23';
-        s.async = true;
-        s.setAttribute('data-lc-realtime', '1');
-        s.onload = function () { if (done) done(); };
-        document.head.appendChild(s);
+        if (done) realtimeLibWaiters.push(done);
+        if (realtimeLibWaitTimer || realtimeLibAttempts > 0) return;
+        injectRealtimeLib();
     }
 
     function onVisitorRealtimeConnected(client) {

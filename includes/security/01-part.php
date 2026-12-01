@@ -30,6 +30,11 @@ function lc_valid_public_ipv4(?string $ip): ?string
     if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
         return null;
     }
+    // Carrier-grade NAT (100.64.0.0/10) is a mobile handset address, not its public IP.
+    $octets = explode('.', $ip);
+    if ((int) $octets[0] === 100 && (int) $octets[1] >= 64 && (int) $octets[1] <= 127) {
+        return null;
+    }
 
     return $ip;
 }
@@ -115,6 +120,30 @@ function lc_resolve_visitor_ip(array $input = []): string
     }
 
     return lc_client_ip();
+}
+
+/**
+ * Identity IP for browser-direct endpoints (pageview, widget-init).
+ * The IPv4 this server saw wins: STUN/ipify can egress through a different
+ * carrier NAT and disagree with it, which used to rotate the visitor twice.
+ * The browser IPv4 is only used when the server saw IPv6. An IPv6-only view
+ * is not authoritative, so it must not rotate a stored IPv4 identity.
+ *
+ * @return array{ip: string, authoritative: bool, from_browser: bool}
+ */
+function lc_identity_visitor_ip(array $input = []): array
+{
+    $seen = lc_client_ip();
+    $seenV4 = lc_ipv4_from_any($seen);
+    if ($seenV4 !== null) {
+        return ['ip' => $seenV4, 'authoritative' => true, 'from_browser' => false];
+    }
+    $reported = lc_valid_public_ipv4($input['public_ipv4'] ?? '');
+    if ($reported !== null) {
+        return ['ip' => $reported, 'authoritative' => true, 'from_browser' => true];
+    }
+
+    return ['ip' => $seen, 'authoritative' => false, 'from_browser' => false];
 }
 
 function lc_is_local_ip(string $ip): bool

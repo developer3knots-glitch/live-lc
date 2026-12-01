@@ -1,4 +1,4 @@
-/* widget/src/realtime/connection/02-connection.js — part 2 of connection.js */
+/* widget/src/realtime/connection/02-connection.js â€” part 2 of connection.js */
         if (realtimeClient && realtimeClient.isConnected && realtimeClient.isConnected()
             && realtimeClient.opts && realtimeClient.opts.wsUrl === url
             && realtimeBoundConvId === bindForConv) {
@@ -24,7 +24,7 @@
             startLiveMessageSync();
             return true;
         }
-        // Avoid disconnect mid-handshake — reuse driver if same URL
+        // Avoid disconnect mid-handshake â€” reuse driver if same URL
         if (realtimeClient && realtimeClient.opts && realtimeClient.opts.wsUrl === url
             && realtimeClient.shouldRun && realtimeClient._opening) {
             bindVisitorRealtimeHandlers(realtimeClient);
@@ -39,7 +39,7 @@
             wsUrl: url,
             token: token || '',
             getToken: fetchVisitorRealtimeToken,
-            // Raw tap — guarantees message.new paint even if named handlers race
+            // Raw tap â€” guarantees message.new paint even if named handlers race
             onRawEvent: function (eventName, data) {
                 if (eventName === 'message.new') {
                     handleVisitorMessageNew(data || {});
@@ -74,24 +74,61 @@
         presenceClient = null;
     }
 
+    var presenceClientUid = '';
+    var presenceInitInFlight = 0;
+    var presenceWatchdogTimer = null;
+
+    function presenceInitBusy() {
+        return presenceInitInFlight > 0 && (Date.now() - presenceInitInFlight) < 20000;
+    }
+
+    function startPresenceWatchdog() {
+        if (presenceWatchdogTimer) return;
+        presenceWatchdogTimer = setInterval(function () {
+            if (!visitorUid || parseInt(conversationId, 10) > 0 || presenceInitBusy()) return;
+            if (presenceClient && presenceClient.shouldRun && presenceClientUid === visitorUid) return;
+            initVisitorPresenceRealtime();
+        }, 15000);
+    }
+
+    /** Presence token and visitor: channel are bound to the uid â€” redial when it changes. */
+    function restartVisitorPresenceRealtime() {
+        if (presenceClient && presenceClientUid !== visitorUid) {
+            tearDownPresenceClient();
+        }
+        initVisitorPresenceRealtime();
+    }
+
     function initVisitorPresenceRealtime() {
         if (!visitorUid) return;
+        startPresenceWatchdog();
         // While a conversation is open, chat socket owns WS (single connection)
         if (parseInt(conversationId, 10) > 0) return;
-        if (presenceClient && presenceClient.shouldRun
+        if (presenceClient && presenceClient.shouldRun && presenceClientUid === visitorUid
             && presenceClient.isConnected && presenceClient.isConnected()) {
             bindPresenceMessageFallback(presenceClient);
             return;
         }
+        if (presenceInitBusy()) return;
+        presenceInitInFlight = Date.now();
         loadRealtimeScript(function () {
-            if (!window.LCRealtime) return;
-            if (parseInt(conversationId, 10) > 0) return;
+            if (!window.LCRealtime || parseInt(conversationId, 10) > 0) {
+                presenceInitInFlight = 0;
+                return;
+            }
+            var uidAtStart = visitorUid;
             fetchVisitorPresenceToken().then(function (token) {
+                presenceInitInFlight = 0;
                 if (!token || realtimeConfig.mode !== 'ws' || !realtimeConfig.wsUrl) return;
                 if (parseInt(conversationId, 10) > 0) return;
+                if (uidAtStart !== visitorUid) {
+                    initVisitorPresenceRealtime();
+                    return;
+                }
                 if (presenceClient && presenceClient.disconnect) {
                     try { presenceClient.disconnect(); } catch (eD) {}
                 }
+                presenceClientUid = uidAtStart;
                 presenceClient = window.LCRealtime.create({
                     mode: 'ws',
                     wsUrl: realtimeConfig.wsUrl,
@@ -107,6 +144,8 @@
                 bindTeamPresenceHandlers(presenceClient);
                 bindPresenceMessageFallback(presenceClient);
                 presenceClient.connect();
+            }, function () {
+                presenceInitInFlight = 0;
             });
         });
     }

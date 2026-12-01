@@ -153,9 +153,13 @@
             if (isNaN(n) || n > 255) return false;
             nums.push(n);
         }
-        if (nums[0] === 0 || nums[0] === 10 || nums[0] === 127) return false;
+        if (nums[0] === 0 || nums[0] === 10 || nums[0] === 127 || nums[0] >= 224) return false;
         if (nums[0] === 192 && nums[1] === 168) return false;
         if (nums[0] === 172 && nums[1] >= 16 && nums[1] <= 31) return false;
+        if (nums[0] === 169 && nums[1] === 254) return false;
+        // Carrier-grade NAT: the handset's mobile address, not its public IP.
+        if (nums[0] === 100 && nums[1] >= 64 && nums[1] <= 127) return false;
+        if (nums[0] === 198 && (nums[1] === 18 || nums[1] === 19)) return false;
         return true;
     }
 
@@ -177,6 +181,14 @@
                 public_ipv4: ip,
                 website_url: ''
             })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (!data || !data.success) return;
+            var prevUid = visitorUid;
+            applyVisitorIdentityFromResponse(data);
+            if (data.visitor_uid_rotated || (data.visitor_uid && data.visitor_uid !== prevUid)) {
+                entryRouted = false;
+                if (typeof beginNewConversationFlow === 'function') beginNewConversationFlow();
+            }
         }).catch(function () {});
         fetch(siteUrl + '/api/visitor-ipv4.php', {
             method: 'POST',
