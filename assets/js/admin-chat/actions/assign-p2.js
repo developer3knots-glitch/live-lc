@@ -6,11 +6,12 @@
         if (!confirm('Take over this chat? You will chat directly with the customer.')) return;
         if (takeoverBtn) takeoverBtn.disabled = true;
         if (superviseTakeoverBtn) superviseTakeoverBtn.disabled = true;
+        var takeoverCid = selectedId;
         fetch(base + '/api/agent-takeover.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ conversation_id: selectedId })
+            body: JSON.stringify({ conversation_id: takeoverCid })
         }).then(function (r) { return r.json(); }).then(function (data) {
             if (takeoverBtn) takeoverBtn.disabled = false;
             if (superviseTakeoverBtn) superviseTakeoverBtn.disabled = false;
@@ -18,19 +19,10 @@
                 alert((data && data.error) || 'Could not take over chat');
                 return;
             }
-            isSupervising = false;
-            chatTransferredAway = false;
-            currentAssignedAgentId = myAgentId;
-            if (superviseBar) superviseBar.hidden = true;
-            setTakeoverMenuVisible(false);
-            setComposeMode('reply');
-            if (replyInput) {
-                replyInput.disabled = false;
-                replyInput.placeholder = 'Type a message...';
-                replyInput.focus();
-            }
-            var sendBtn = document.getElementById('lc-send-reply');
-            if (sendBtn) sendBtn.disabled = false;
+            syncConversationListStatus({ id: takeoverCid, status: 'active', agent_id: myAgentId });
+            if (selectedId !== takeoverCid) return;
+            renderThreadUi('took over', { status: 'active', agent_id: myAgentId });
+            if (replyInput && !replyInput.disabled) replyInput.focus();
             pollMessages();
             loadConversations(true);
         }).catch(function () {
@@ -80,8 +72,93 @@
         return false;
     }
 
+    // Open bar has one rule (reopenBarShouldShow). Callers only say "hide" or
+    // "re-check"; the last request in a tick wins, so hide-then-show never paints.
+    var REOPEN_LEFT_GRACE_MS = 5000;
+    var reopenBarWantRule = false;
+    var reopenBarCommitQueued = false;
+    var reopenBarGraceTimer = null;
+    var reopenBarShownCid = 0;
+
+    function selectedConversationRow() {
+        var cid = parseInt(selectedId, 10) || 0;
+        var rows = lastConversations || [];
+        for (var i = 0; i < rows.length; i++) {
+            if ((parseInt(rows[i].id, 10) || 0) === cid) return rows[i];
+        }
+        return null;
+    }
+
+    /** Header badge is the merged WS/poll truth; the inbox row covers the gap before it paints. */
+    function selectedVisitorPresenceKey(row) {
+        if (lastPresenceStatusKey) return lastPresenceStatusKey;
+        var p = normalizeVisitorPresence(row && row.visitor_presence);
+        if (!p) return '';
+        return presenceMeansLeft(p) ? 'left' : String(p.status || '');
+    }
+
+    function reopenBarBlockers() {
+        var row = selectedConversationRow();
+        var status = row ? String(row.status || '') : (uiLooksClosedForSelected() ? 'closed' : '');
+        var key = selectedVisitorPresenceKey(row);
+        return {
+            state: !selectedId || status !== 'closed'
+                || !!(currentIpBlocked || (row && row.ip_blocked))
+                || selectedHasNewerVisitorChat(),
+            presence: !(key === 'active' || key === 'minimized' || key === 'away')
+        };
+    }
+
+    /** Closed thread + visitor still on site + not IP-blocked + no newer chat for them. */
+    function reopenBarShouldShow() {
+        var b = reopenBarBlockers();
+        return !b.state && !b.presence;
+    }
+
+    function syncReopenBar() {
+        queueReopenBarCommit(true);
+    }
+
     function setReopenBarVisible(on) {
-        if (on && selectedHasNewerVisitorChat()) on = false;
+        queueReopenBarCommit(!!on);
+    }
+
+    function queueReopenBarCommit(viaRule) {
+        reopenBarWantRule = viaRule;
+        if (reopenBarCommitQueued) return;
+        reopenBarCommitQueued = true;
+        Promise.resolve().then(commitReopenBar);
+    }
+
+    function commitReopenBar() {
+        reopenBarCommitQueued = false;
+        var cid = parseInt(selectedId, 10) || 0;
+        var on = false;
+        if (reopenBarWantRule) {
+            var b = reopenBarBlockers();
+            on = !b.state && !b.presence;
+            // Page navigation reports Left then Active within a second or two.
+            // Keep Open up for that blip on the same chat instead of flashing it.
+            if (!on && !b.state && reopenBarShownCid === cid && cid > 0) {
+                if (!reopenBarGraceTimer) {
+                    reopenBarGraceTimer = setTimeout(function () {
+                        reopenBarGraceTimer = null;
+                        reopenBarShownCid = 0;
+                        syncReopenBar();
+                    }, REOPEN_LEFT_GRACE_MS);
+                }
+                return;
+            }
+        }
+        if (reopenBarGraceTimer) {
+            clearTimeout(reopenBarGraceTimer);
+            reopenBarGraceTimer = null;
+        }
+        reopenBarShownCid = on ? cid : 0;
+        applyReopenBarDom(on);
+    }
+
+    function applyReopenBarDom(on) {
         var bar = document.getElementById('lc-reopen-bar');
         var compose = document.getElementById('lc-chat-compose');
         if (on) {
@@ -137,12 +214,6 @@
             if (selectedId !== reopenCid) return;
             var agentId = parseInt(data.agent_id || myAgentId, 10) || myAgentId;
             var agentName = String(data.agent_name || (data.agent && data.agent.name) || '').trim();
-            setReopenBarVisible(false);
-            setUnassignedMode(false);
-            isSupervising = false;
-            chatTransferredAway = false;
-            if (superviseBar) superviseBar.hidden = true;
-            setTakeoverMenuVisible(false);
             noteAdminThreadReopened(data.message_id || (data.message && data.message.id) || 0);
             syncConversationListStatus({
                 id: reopenCid,
@@ -151,27 +222,13 @@
                 agent_name: agentName || undefined,
                 agent: data.agent || undefined
             });
-            currentAssignedAgentId = agentId;
             if (data.message && (data.message.id || data.message_id)) {
                 try { appendLiveMessage(data.message); } catch (eJoin) {}
             }
-            var row = null;
-            (lastConversations || []).forEach(function (c) {
-                if ((parseInt(c.id, 10) || 0) === reopenCid) row = c;
-            });
-            updateChatActions(row || {
-                id: reopenCid,
-                status: 'active',
-                agent_id: agentId,
-                agent_name: agentName
-            }, true);
-            if (replyInput) {
-                replyInput.disabled = false;
-                replyInput.placeholder = 'Type a message…';
+            renderThreadUi('agent reopened', { status: 'active', agent_id: agentId, agent_name: agentName || undefined });
+            if (replyInput && !replyInput.disabled) {
                 try { replyInput.focus(); } catch (eF) {}
             }
-            var sendBtn = document.getElementById('lc-send-reply');
-            if (sendBtn) sendBtn.disabled = false;
             needsFullHistory = false;
             // Line and inbox row come from this write response plus conversation.updated.
             // Do not agent-poll — that was the HTTP reload after every rejoin.

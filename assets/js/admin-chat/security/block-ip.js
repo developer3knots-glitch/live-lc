@@ -147,12 +147,7 @@
                 renderVisitorDetails(currentConversationMeta, true);
                 markConversationBlocked(selectedId, true);
                 updateBlockIpMenu();
-                if (replyInput) {
-                    replyInput.disabled = true;
-                    replyInput.placeholder = 'IP blocked — messaging disabled';
-                }
-                var sendBtn = document.getElementById('lc-send-reply');
-                if (sendBtn) sendBtn.disabled = true;
+                renderThreadUi('ip blocked', { ip_blocked: true });
             })
             .catch(function () {
                 if (okBtn) {

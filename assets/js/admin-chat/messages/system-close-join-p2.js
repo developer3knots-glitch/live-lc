@@ -14,19 +14,7 @@
             agent_id: agentId
         });
         if (selectedId !== cid) return;
-        currentAssignedAgentId = agentId;
-        isSupervising = false;
-        chatTransferredAway = false;
-        if (superviseBar) superviseBar.hidden = true;
-        setTakeoverMenuVisible(false);
-        setReopenBarVisible(false);
-        setUnassignedMode(false);
-        if (replyInput) {
-            replyInput.disabled = false;
-            replyInput.placeholder = 'Type a message...';
-        }
-        var sendBtn = document.getElementById('lc-send-reply');
-        if (sendBtn) sendBtn.disabled = false;
+        renderThreadUi('agent rejoined', { status: 'active', agent_id: agentId });
     }
 
     /** Visitor continued after close → Incoming (waiting) so agent can Assign again */
@@ -39,13 +27,6 @@
             }
         }
         return '';
-    }
-
-    function uiLooksClosedForSelected() {
-        if (!replyInput) return false;
-        var ph = String(replyInput.placeholder || '');
-        // Reopen bar copy is still a closed thread — "open this chat", not a live assignee.
-        return /chat closed/i.test(ph) || /open this chat/i.test(ph);
     }
 
     function conversationRowAgentId(cid) {
@@ -115,8 +96,7 @@
         if (!force) {
             if (prev === 'active' || prev === 'waiting') {
                 if (selectedId === cid && prev === 'waiting') {
-                    setReopenBarVisible(false);
-                    setUnassignedMode(true);
+                    renderThreadUi('still waiting');
                 }
                 return;
             }
@@ -135,20 +115,6 @@
         if (selectedId !== cid) {
             return;
         }
-        currentAssignedAgentId = 0;
-        isSupervising = false;
-        chatTransferredAway = false;
-        if (superviseBar) superviseBar.hidden = true;
-        setTakeoverMenuVisible(false);
-        if (replyInput) {
-            replyInput.disabled = true;
-            replyInput.placeholder = 'Assign to yourself to reply';
-        }
-        var sendBtn = document.getElementById('lc-send-reply');
-        if (sendBtn) sendBtn.disabled = true;
-        setReopenBarVisible(false);
-        setUnassignedMode(true);
-        if (transferWrap) transferWrap.style.display = 'none';
-        closeTransferPanel();
+        renderThreadUi(opts.fromReopen ? 'visitor resumed' : 'visitor requeued', { status: 'waiting', agent_id: 0 });
         setPeerTypingVisible(false);
     }

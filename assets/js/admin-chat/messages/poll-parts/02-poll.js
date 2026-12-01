@@ -5,20 +5,9 @@
                     } else {
                         paintIncremental();
                     }
-                    replyInput.disabled = true;
-                    document.getElementById('lc-send-reply').disabled = true;
                     replyInput.value = '';
                     clearReplyDraft(conversationId);
-                    replyInput.placeholder = visitorIsBrowsing(c)
-                        ? 'Visitor is browsing — open this chat'
-                        : 'Chat closed - visitor ended this conversation';
-                    setReopenBarVisible(visitorIsBrowsing(c) && !(currentIpBlocked || c.ip_blocked));
                     if (typeof clearPendingAttachment === 'function') clearPendingAttachment();
-                    if (acceptBtn) acceptBtn.style.display = 'none';
-                    setTakeoverMenuVisible(false);
-                    setUnassignedMode(false);
-                    if (transferWrap) transferWrap.style.display = 'none';
-                    closeTransferPanel();
                     closeMoreMenu();
                     visitorNameEl.textContent = c.visitor_name || 'Visitor';
                     updateHeaderAvatar(c.visitor_name || 'Visitor');
@@ -30,18 +19,10 @@
                     }
                     setVisitorMeta(formatVisitorMeta(c, 'Chat closed'), true);
                     setPeerTypingVisible(false);
+                    updateChatActions(c, false, 'poll');
                     return;
                 }
 
-                // Live status is open — clear any stale "Chat closed" lock from a prior thread/event
-                if (uiLooksClosedForSelected()) {
-                    setReopenBarVisible(false);
-                }
-                replyInput.disabled = false;
-                document.getElementById('lc-send-reply').disabled = false;
-                if (composeMode !== 'note') {
-                    replyInput.placeholder = 'Type a message...';
-                }
                 visitorNameEl.textContent = c.visitor_name || 'Visitor';
                 updateHeaderAvatar(c.visitor_name || 'Visitor');
                 applyPolledVisitorPresence(c);
@@ -60,7 +41,7 @@
                 } else {
                     iAmChatAssignee = (parseInt(c.agent_id, 10) || 0) === myAgentId && c.status !== 'closed';
                 }
-                updateChatActions(c, data.can_compose);
+                updateChatActions(c, data.can_compose, 'poll');
                 loadChatTags(selectedId);
 
                 if (isFirstLoad) {

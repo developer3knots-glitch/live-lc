@@ -24,19 +24,8 @@
         var st = conversationRowStatus(cid);
         var ag = conversationRowAgentId(cid);
         if (st === 'active' && ag === myAgentId && myAgentId > 0) {
-            var reopenBarNow = document.getElementById('lc-reopen-bar');
-            var reopenStuck = !!(reopenBarNow && !reopenBarNow.hidden);
-            var assignStuck = !!(unassignedBar && !unassignedBar.hidden);
-            if (!reopenStuck && !assignStuck && !uiLooksClosedForSelected()) return;
-            currentAssignedAgentId = ag;
-            setUnassignedMode(false);
-            setReopenBarVisible(false);
-            if (replyInput) {
-                replyInput.disabled = false;
-                if (composeMode !== 'note') replyInput.placeholder = 'Type a message...';
-            }
-            var sendBtn = document.getElementById('lc-send-reply');
-            if (sendBtn) sendBtn.disabled = false;
+            if (threadUi.cid === cid && threadUi.mode === 'mine') return;
+            renderThreadUi('row says assigned to me', { status: 'active', agent_id: ag });
         }
     }
 

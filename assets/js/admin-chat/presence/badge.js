@@ -113,6 +113,10 @@
         if (textEl) textEl.textContent = barLabel;
         if (selectedId) {
             applyVisitorPresenceToInbox(selectedId, presence);
+            if (conversationRowStatus(selectedId) === 'closed' && uiLooksClosedForSelected() && replyInput) {
+                replyInput.placeholder = closedComposeCopy(selectedThreadClosedBy(null), selectedVisitorBrowsing());
+                syncReopenBar();
+            }
         }
     }
 

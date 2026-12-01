@@ -47,6 +47,7 @@
   { "file": "actions/assign.js", "desc": "Assign (1)" },
   { "file": "actions/assign-p2.js", "desc": "Assign (2)" },
   { "file": "actions/assign-p3.js", "desc": "Assign (3)" },
+  { "file": "actions/thread-ui.js", "desc": "Selected thread state machine (mode + single render entry)" },
   { "file": "actions/transfer.js", "desc": "Transfer" },
   { "file": "actions/archive.js", "desc": "Archive helpers" },
   { "file": "actions/archive-p2.js", "desc": "Archive (2)" },

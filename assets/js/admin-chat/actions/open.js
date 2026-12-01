@@ -93,8 +93,6 @@
             saveReplyDraft(previousId);
         }
         if (replyInput) {
-            replyInput.placeholder = 'Type a message...';
-            replyInput.disabled = false;
             restoreReplyDraft(id);
         }
         setComposeMode('reply');
@@ -157,6 +155,15 @@
                     break;
                 }
             }
+        }
+        // Paint the row's real mode now — a closed/unassigned chat must not open with a live composer.
+        if (selectedConversationRow()) {
+            renderThreadUi('opened');
+        } else if (replyInput) {
+            replyInput.disabled = true;
+            replyInput.placeholder = 'Loading chat…';
+            var openSendBtn = document.getElementById('lc-send-reply');
+            if (openSendBtn) openSendBtn.disabled = true;
         }
         pollMessages();
         scheduleReceiptSyncBursts();

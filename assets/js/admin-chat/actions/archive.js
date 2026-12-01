@@ -10,8 +10,9 @@
             agent_id: aid
         });
         noteAdminThreadReopened(convId, 0);
-        currentAssignedAgentId = aid;
-        setUnassignedMode(false);
+        if ((parseInt(selectedId, 10) || 0) === (parseInt(convId, 10) || 0)) {
+            renderThreadUi('assigned', { status: 'active', agent_id: aid });
+        }
         // Assign pulls the row out of Waiting — leave that empty tab so the chat stays visible
         if (currentTab === 'waiting') {
             currentTab = 'active';
@@ -21,12 +22,8 @@
             syncBrowserState(selectedId || convId, currentTab);
         }
         if (replyInput) {
-            replyInput.disabled = false;
-            replyInput.placeholder = 'Type a message...';
             setTimeout(function () { replyInput.focus(); }, 200);
         }
-        var sendBtn = document.getElementById('lc-send-reply');
-        if (sendBtn) sendBtn.disabled = false;
         pollMessages();
         loadConversations(true);
     }

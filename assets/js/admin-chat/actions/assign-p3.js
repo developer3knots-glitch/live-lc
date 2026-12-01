@@ -1,8 +1,16 @@
 /**
  * admin-chat/29-assign-actions-p3.js — Assign / takeover / reopen / actions (part 3)
  */
-    function updateChatActions(c, canCompose) {
+    /** Thread renderer — paints compose + bars for deriveThreadMode(c). Prefer renderThreadUi(). */
+    function updateChatActions(c, canCompose, reason) {
+        c = c || {};
+        var mode = noteThreadMode(c, reason || 'poll');
         setReopenBarVisible(false);
+        var moreCloseLabelBtn = document.getElementById('lc-close-chat');
+        if (mode !== 'supervise' && moreCloseLabelBtn && moreCloseLabelBtn.dataset.superviseLabel === '1') {
+            moreCloseLabelBtn.dataset.superviseLabel = '0';
+            moreCloseLabelBtn.innerHTML = '<i class="ti ti-x"></i> Close chat';
+        }
         canCompose = canComposeChat(c, canCompose);
         if (currentIpBlocked || (c && c.ip_blocked)) {
             canCompose = false;
@@ -10,8 +18,8 @@
         var transfer = canTransferChat(c);
         var assignedId = parseInt(c.agent_id || 0, 10);
         currentAssignedAgentId = assignedId;
-        var isUnassigned = c.status === 'waiting' || (c.status === 'active' && !assignedId);
-        var isAssignedToOther = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId;
+        var isUnassigned = mode === 'unassigned';
+        var isAssignedToOther = mode === 'supervise';
         var sendBtn = document.getElementById('lc-send-reply');
 
         // Contact info CRUD permissions:
@@ -27,7 +35,7 @@
             setContactFieldsReadOnly(!isAdmin, 'View only');
         }
 
-        if (c.status === 'closed') {
+        if (mode === 'closed') {
             if (typeof setAgentReactCapability === 'function') {
                 setAgentReactCapability(c);
             } else {
@@ -39,43 +47,17 @@
             setTakeoverMenuVisible(false);
             replyInput.disabled = true;
             if (sendBtn) sendBtn.disabled = true;
-            var closedReason = '';
-            try {
-                if (messagesEl) {
-                    var sysLines = messagesEl.querySelectorAll('.lc-msg.system');
-                    for (var si = sysLines.length - 1; si >= 0; si--) {
-                        var st = String(sysLines[si].textContent || '');
-                        if (/chat closed by agent/i.test(st) || /closed the chat\.?$/i.test(st)) { closedReason = 'agent'; break; }
-                        if (/closed automatically due to inactivity/i.test(st)) { closedReason = 'inactivity'; break; }
-                        if (/closed the live chat/i.test(st)) { closedReason = 'visitor'; break; }
-                        if (/left the page/i.test(st)) { closedReason = 'leave'; break; }
-                    }
-                }
-            } catch (eClosePh) {}
-            if (visitorIsBrowsing(c)) {
-                replyInput.placeholder = 'Visitor is browsing — open this chat';
-            } else if (closedReason === 'agent') {
-                replyInput.placeholder = 'Chat closed by agent';
-            } else if (closedReason === 'inactivity') {
-                replyInput.placeholder = 'Chat closed due to inactivity';
-            } else if (closedReason === 'leave') {
-                replyInput.placeholder = 'Chat closed - visitor left';
-            } else {
-                replyInput.placeholder = 'Chat closed - visitor ended this conversation';
-            }
+            replyInput.placeholder = (currentIpBlocked || c.ip_blocked)
+                ? 'IP blocked — messaging disabled'
+                : closedComposeCopy(selectedThreadClosedBy(c), selectedVisitorBrowsing());
             setUnassignedMode(false);
             if (transferWrap) transferWrap.style.display = 'none';
             closeTransferPanel();
-            // After agent/inactivity close: Open while visitor is still on site.
-            // Visitor self-close keeps the thread closed (no Open).
-            var canReopen = closedReason !== 'visitor'
-                && !(currentIpBlocked || (c && c.ip_blocked))
-                && (visitorIsBrowsing(c) || !presenceMeansLeft(normalizeVisitorPresence(c && c.visitor_presence)));
-            setReopenBarVisible(!!canReopen);
+            syncReopenBar();
             return;
         }
 
-        if (currentIpBlocked || (c && c.ip_blocked)) {
+        if (mode === 'blocked') {
             isSupervising = false;
             chatTransferredAway = false;
             if (superviseBar) superviseBar.hidden = true;
@@ -150,21 +132,17 @@
                 moreCloseBtn.dataset.superviseLabel = '1';
                 moreCloseBtn.innerHTML = '<i class="ti ti-x"></i> Stop supervising';
             }
-            if (composeMode !== 'note') setComposeMode('note');
+            // Enable before setComposeMode — it only rewrites the placeholder on an enabled input.
             replyInput.disabled = false;
             if (sendBtn) sendBtn.disabled = false;
+            if (composeMode !== 'note') setComposeMode('note');
+            else refreshComposePlaceholder();
             if (transferWrap) transferWrap.style.display = 'none';
             if (enteringSupervise) {
                 closeTransferPanel();
                 resetPollTimers();
             }
             return;
-        }
-
-        var defaultMoreCloseBtn = document.getElementById('lc-close-chat');
-        if (defaultMoreCloseBtn && defaultMoreCloseBtn.dataset.superviseLabel === '1') {
-            defaultMoreCloseBtn.dataset.superviseLabel = '0';
-            defaultMoreCloseBtn.innerHTML = '<i class="ti ti-x"></i> Close chat';
         }
 
         // Active Chatting Agent Mode
@@ -174,11 +152,11 @@
         setUnassignedMode(false);
         if (superviseBar) superviseBar.hidden = true;
         setTakeoverMenuVisible(false);
-        if (composeMode !== 'note') {
-            setComposeMode('reply');
-        }
         replyInput.disabled = false;
         if (sendBtn) sendBtn.disabled = false;
+        // Supervise forced Note; taking the chat back returns to Reply. A note the agent chose stays.
+        if (leavingSupervise || composeMode !== 'note') setComposeMode('reply');
+        else refreshComposePlaceholder();
         if (transferWrap) transferWrap.style.display = transfer ? 'block' : 'none';
         if (!transfer) closeTransferPanel();
         if (leavingSupervise) resetPollTimers();

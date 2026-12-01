@@ -29,28 +29,10 @@ realtimeClient.on('visitor.presence', function (payload) {
                 // Never force past presence_ts — older Active must not stomp Minimized.
                 setVisitorPresenceBadge(presence, { source: 'ws' });
                 // Reopen bar only while CLOSED. Waiting/unassigned owns Assign UI alone.
-                if (conversationRowStatus(cid) === 'closed') {
-                    setReopenBarVisible(visitorIsBrowsing(presence) && !currentIpBlocked);
-                    if (replyInput) {
-                        var phNow = String(replyInput.placeholder || '');
-                        // Don't overwrite agent/inactivity close copy with "visitor ended".
-                        if (visitorIsBrowsing(presence)) {
-                            replyInput.placeholder = 'Visitor is browsing — open this chat';
-                        } else if (!/chat closed by agent|due to inactivity|visitor left/i.test(phNow)) {
-                            replyInput.placeholder = 'Chat closed - visitor ended this conversation';
-                        }
-                    }
-                } else if (conversationRowStatus(cid) === 'waiting') {
-                    // Resume already queued this chat. Presence must not leave the Open bar up.
-                    currentAssignedAgentId = 0;
-                    setReopenBarVisible(false);
-                    setUnassignedMode(true);
-                    if (replyInput) {
-                        replyInput.disabled = true;
-                        replyInput.placeholder = 'Assign to yourself to reply';
-                    }
-                    var waitSend = document.getElementById('lc-send-reply');
-                    if (waitSend) waitSend.disabled = true;
+                var rowStatusNow = conversationRowStatus(cid);
+                if (rowStatusNow === 'closed' || rowStatusNow === 'waiting') {
+                    // Badge already repainted; closed copy + Open bar / Assign bar follow the same rule.
+                    renderThreadUi('visitor presence');
                 } else {
                     syncOpenAssignBar(cid);
                 }

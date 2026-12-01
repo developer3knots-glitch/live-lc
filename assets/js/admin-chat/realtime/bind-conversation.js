@@ -104,22 +104,10 @@ realtimeClient.on('conversation.updated', function (payload) {
                     if (payload.message && payload.message.id) {
                         try { appendLiveMessage(payload.message); } catch (eRejoinWs) {}
                     }
-                    if (newAgent === myAgentId) {
-                        currentAssignedAgentId = newAgent;
-                        setUnassignedMode(false);
-                        setReopenBarVisible(false);
-                        if (replyInput) {
-                            replyInput.disabled = false;
-                            replyInput.placeholder = 'Type a message...';
-                        }
-                        var sendActiveBtn = document.getElementById('lc-send-reply');
-                        if (sendActiveBtn) sendActiveBtn.disabled = false;
-                        updateChatActions({
-                            id: cid,
-                            status: 'active',
-                            agent_id: newAgent
-                        }, true);
-                    }
+                    renderThreadUi(newAgent === myAgentId ? 'assigned to me (ws)' : 'assigned to another agent (ws)', {
+                        status: 'active',
+                        agent_id: newAgent
+                    });
                 } else if (payload && payload.status === 'waiting' && newAgent === 0) {
                     // Only show Assign again if we are not already the active assignee
                     // and the thread is not already visitor-closed.

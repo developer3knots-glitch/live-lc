@@ -10,40 +10,19 @@
         }
         syncConversationListStatus({ id: cid, status: 'closed', agent_id: 0 });
         if (selectedId !== cid) return;
-        // Close ends this assignment. A later visitor Resume must be able to show Assign.
-        currentAssignedAgentId = 0;
         setText('lc-details-status', formatDetailStatus('closed'));
         if (replyInput) {
-            replyInput.disabled = true;
             replyInput.value = '';
             clearReplyDraft(cid);
-            replyInput.placeholder = closedBy === 'inactivity'
-                ? 'Chat closed due to inactivity'
-                : (closedBy === 'agent'
-                    ? 'Chat closed by agent'
-                    : (closedBy === 'leave'
-                        ? 'Chat closed - visitor left'
-                        : (browsing
-                            ? 'Visitor is browsing — open this chat'
-                            : (closedBy === 'visitor'
-                                ? 'Chat closed - visitor ended this conversation'
-                                : 'Chat closed'))));
         }
-        var sendBtn = document.getElementById('lc-send-reply');
-        if (sendBtn) sendBtn.disabled = true;
-        setUnassignedMode(false);
+        // Close ends this assignment. A later visitor Resume must be able to show Assign.
+        renderThreadUi('closed by ' + (closedBy || 'unknown'), { status: 'closed', agent_id: 0, closed_by: closedBy || '' });
         setPeerTypingVisible(false);
         stopOwnTyping();
         if (typeof clearPendingAttachment === 'function') {
             try { clearPendingAttachment(); } catch (eClr) {}
         }
-        setTakeoverMenuVisible(false);
-        if (transferWrap) transferWrap.style.display = 'none';
-        closeTransferPanel();
         closeMoreMenu();
-        if (superviseBar) superviseBar.hidden = true;
-        isSupervising = false;
-        setReopenBarVisible(browsing && !currentIpBlocked);
         // Header strip: don't leave "Active" looking like the chat is still live
         var presenceText = document.getElementById('lc-visitor-presence-text');
         if (presenceText && browsing && (lastPresenceStatusKey === 'active' || lastPresenceStatusKey === '')) {
