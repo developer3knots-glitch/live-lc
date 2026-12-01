@@ -66,6 +66,8 @@
         if (realtimeClient && typeof realtimeClient.disconnect === 'function') {
             try { realtimeClient.disconnect(); } catch (eRt) {}
         }
+        // lc-realtime falls back to opts.token when a refresh is empty — that is the old ticket's token.
+        if (realtimeClient && realtimeClient.opts) realtimeClient.opts.token = '';
         realtimeBoundConvId = 0;
         conversationId = null;
         chatToken = '';

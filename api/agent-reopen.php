@@ -31,6 +31,30 @@ if ($assignedId > 0 && $assignedId !== $myId && !$isAdmin) {
     lc_json(['success' => false, 'error' => 'Only the assigned agent can reopen this chat'], 403);
 }
 
+// The widget follows the visitor's newest ticket. Reopening an older one strands
+// the agent in a thread the visitor cannot see unless the agent insists.
+$visitorRowId = (int) ($conv['visitor_id'] ?? 0);
+if ($visitorRowId > 0 && empty($input['force'])) {
+    $newerStmt = lc_db()->prepare(
+        'SELECT id, status FROM conversations
+         WHERE visitor_id = ? AND brand_id <=> ? AND id > ?
+         ORDER BY id DESC LIMIT 1'
+    );
+    $newerStmt->execute([$visitorRowId, $conv['brand_id'] ?? null, $conversationId]);
+    $newer = $newerStmt->fetch() ?: null;
+    if ($newer) {
+        $newerId = (int) $newer['id'];
+        lc_json([
+            'success' => false,
+            'code' => 'newer_chat',
+            'error' => 'This visitor has a newer chat.',
+            'newer_conversation_id' => $newerId,
+            'newer_status' => (string) ($newer['status'] ?? ''),
+            'newer_reference' => function_exists('lc_conversation_reference') ? lc_conversation_reference($newerId) : '',
+        ], 409);
+    }
+}
+
 $ownerId = ($assignedId > 0) ? $assignedId : $myId;
 $upd = lc_db()->prepare(
     'UPDATE conversations

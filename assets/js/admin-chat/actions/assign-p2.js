@@ -60,7 +60,28 @@
         return false;
     }
 
+    /** A newer chat for the same visitor is in the inbox — that one is where their widget is. */
+    function selectedHasNewerVisitorChat() {
+        var cid = parseInt(selectedId, 10) || 0;
+        var vid = 0;
+        var rows = lastConversations || [];
+        for (var i = 0; i < rows.length; i++) {
+            if ((parseInt(rows[i].id, 10) || 0) === cid) {
+                vid = parseInt(rows[i].visitor_id, 10) || 0;
+                break;
+            }
+        }
+        if (cid < 1 || vid < 1) return false;
+        for (var j = 0; j < rows.length; j++) {
+            if ((parseInt(rows[j].visitor_id, 10) || 0) === vid && (parseInt(rows[j].id, 10) || 0) > cid) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     function setReopenBarVisible(on) {
+        if (on && selectedHasNewerVisitorChat()) on = false;
         var bar = document.getElementById('lc-reopen-bar');
         var compose = document.getElementById('lc-chat-compose');
         if (on) {
@@ -84,8 +105,10 @@
         if (compose) compose.classList.toggle('is-hidden-for-reopen', !!on);
     }
 
-    function reopenSelectedChat() {
+    function reopenSelectedChat(force) {
         if (!selectedId) return;
+        // Bound as a click handler too — only a literal true forces.
+        force = force === true;
         var btn = document.getElementById('lc-reopen-chat');
         if (btn) btn.disabled = true;
         var reopenCid = selectedId;
@@ -93,9 +116,20 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ conversation_id: reopenCid })
+            body: JSON.stringify({ conversation_id: reopenCid, force: force })
         }).then(function (r) { return r.json(); }).then(function (data) {
             if (btn) btn.disabled = false;
+            if (data && data.code === 'newer_chat' && data.newer_conversation_id) {
+                if (selectedId !== reopenCid) return;
+                var ref = data.newer_reference || ('#' + data.newer_conversation_id);
+                var st = data.newer_status ? ' (' + data.newer_status + ')' : '';
+                if (confirm('This visitor has a newer chat ' + ref + st + '. Their widget is on that one.\n\nGo to the newer chat?')) {
+                    openConversation(data.newer_conversation_id);
+                } else if (confirm('Reopen this older chat anyway? The visitor\'s widget will switch to it.')) {
+                    reopenSelectedChat(true);
+                }
+                return;
+            }
             if (!data || data.success === false) {
                 alert((data && data.error) || 'Could not reopen chat');
                 return;

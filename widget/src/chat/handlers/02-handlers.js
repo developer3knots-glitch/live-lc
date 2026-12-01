@@ -133,6 +133,7 @@
     }
 
     function handleVisitorConversationUpdated(payload) {
+        if (followAgentReopenedChat(payload)) return;
         if (typeof shouldBlockLegacyChatFrame === 'function' && shouldBlockLegacyChatFrame(payload)) {
             return;
         }
