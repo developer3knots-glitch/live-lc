@@ -19,7 +19,8 @@ if ($security !== true) {
     lc_json(['success' => false, 'error' => $security], 403);
 }
 
-if (!lc_rate_limit('ip:' . $ipv4 . ':visitor-ipv4', 20, 60)) {
+if (!lc_rate_limit('uid:' . substr($visitorUid, 0, 80) . ':visitor-ipv4', 20, 60)
+    || !lc_rate_limit('ip:' . $ipv4 . ':visitor-ipv4', 1000, 60)) {
     lc_json(['success' => false, 'error' => 'Too many requests'], 429);
 }
 

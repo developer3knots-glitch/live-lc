@@ -30,11 +30,16 @@ function lc_widget_security_check(array $input, string $ip, ?string $userAgent, 
             return 'Too many requests. Please wait a moment.';
         }
         // Shared office / NAT IP backstop (not the primary throttle)
-        if (!lc_rate_limit('ip:' . $ip . ':send', 180, 60)) {
+        if (!lc_rate_limit('ip:' . $ip . ':send', 1500, 60)) {
             return 'Too many requests. Please wait a moment.';
         }
     } else {
-        if (!lc_rate_limit('ip:' . $ip . ':init', 90, 60)) {
+        // Per browser first; mobile carrier NAT shares one IP across many visitors.
+        $initUid = trim((string) ($input['visitor_uid'] ?? ''));
+        if ($initUid !== '' && !lc_rate_limit('uid:' . substr($initUid, 0, 80) . ':init', 90, 60)) {
+            return 'Too many requests. Please wait a moment.';
+        }
+        if (!lc_rate_limit('ip:' . $ip . ':init', $initUid !== '' ? 3000 : 90, 60)) {
             return 'Too many requests. Please wait a moment.';
         }
     }

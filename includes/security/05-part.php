@@ -127,8 +127,40 @@ function lc_save_visitor_ipv4(int $visitorId, string $ipv4): void
     lc_record_visitor_ip($visitorId, $ipv4);
 }
 
-function lc_update_visitor_geo(int $visitorId, string $ip, ?string $userAgent, ?string $pageUrl): void
+function lc_update_visitor_geo(int $visitorId, string $ip, ?string $userAgent, ?string $pageUrl, int $deferForBrandId = 0): void
 {
+    // Geo providers can take seconds for a new IP. With a brand id the lookup
+    // runs after the response is flushed, then Traffic is told to re-read the row.
+    if ($deferForBrandId > 0 && function_exists('lc_realtime_defer')) {
+        $v4 = lc_valid_public_ipv4($ip) ?: lc_ipv4_from_any($ip);
+        $incoming = $v4 ?: trim($ip);
+        if ($incoming !== '') {
+            lc_record_visitor_ip($visitorId, $incoming);
+        }
+        lc_db()->prepare('UPDATE visitors SET user_agent = ?, page_url = COALESCE(?, page_url), last_seen = UTC_TIMESTAMP() WHERE id = ?')
+            ->execute([$userAgent, $pageUrl, $visitorId]);
+        lc_realtime_defer(static function () use ($visitorId, $ip, $deferForBrandId): void {
+            $stored = lc_visitor_stored_ipv4($visitorId);
+            $before = lc_db()->prepare('SELECT country, geo_city FROM visitors WHERE id = ? LIMIT 1');
+            $before->execute([$visitorId]);
+            $was = $before->fetch() ?: [];
+            if (function_exists('lc_refresh_visitor_geo')) {
+                lc_refresh_visitor_geo($visitorId, $stored ?: $ip);
+            }
+            $before->execute([$visitorId]);
+            $now = $before->fetch() ?: [];
+            $changed = (string) ($was['country'] ?? '') !== (string) ($now['country'] ?? '')
+                || (string) ($was['geo_city'] ?? '') !== (string) ($now['geo_city'] ?? '');
+            if ($changed && function_exists('lc_realtime_publish_traffic')) {
+                lc_realtime_publish_traffic($deferForBrandId, 'browsing', [
+                    'visitor_id' => $visitorId,
+                    'geo_only' => true,
+                ]);
+            }
+        });
+        return;
+    }
+
     $v4 = lc_valid_public_ipv4($ip) ?: lc_ipv4_from_any($ip);
     $incoming = $v4 ?: trim($ip);
     if ($incoming !== '') {

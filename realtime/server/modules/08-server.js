@@ -27,6 +27,11 @@
 
         if (role !== 'visitor') return;
 
+        if (event === 'visit.event') {
+          visitsAccept(ws, claims, (msg.data && typeof msg.data === 'object') ? msg.data : {});
+          return;
+        }
+
         // Visitor text rides the socket. PHP is only the save behind Node.
         if (event === 'visitor.message') {
           const sendData = (msg.data && typeof msg.data === 'object') ? msg.data : {};
@@ -165,6 +170,7 @@
       try { scheduleVisitorSocketGoneLeft(ws); } catch (eLeft) { /* ignore */ }
       allSockets.delete(ws);
       unindexVisitorSocket(ws);
+      try { visitsOnSocketClose(ws); } catch (eVisit) { /* ignore */ }
       unsubscribeAll(ws);
       noteSlow('socketClose', Date.now() - t0);
     });

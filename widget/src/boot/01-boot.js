@@ -1,6 +1,6 @@
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 315;
+var LC_WIDGET_BUILD = 317;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -123,11 +123,31 @@ var LC_WIDGET_BUILD = 315;
     var didAutoOpenOnLoad = false;
 
     var STORAGE_KEY = 'lc_visitor_uid_' + brandKey;
-    var visitorUid = localStorage.getItem(STORAGE_KEY);
+    // localStorage throws in some in-app browsers / blocked-storage modes, which
+    // used to kill the widget (visit never recorded). Cookie keeps the uid
+    // stable across pages so one browser stays one visitor.
+    function readStoredVisitorUid() {
+        var v = '';
+        try { v = localStorage.getItem(STORAGE_KEY) || ''; } catch (eLs) {}
+        if (!v) {
+            try {
+                var m = document.cookie.match(new RegExp('(?:^|; )' + STORAGE_KEY + '=([^;]*)'));
+                if (m) v = decodeURIComponent(m[1]);
+            } catch (eCk) {}
+        }
+        return /^v_[A-Za-z0-9_]{6,80}$/.test(v) ? v : '';
+    }
+    function storeVisitorUid(v) {
+        try { localStorage.setItem(STORAGE_KEY, v); } catch (eLs) {}
+        try {
+            document.cookie = STORAGE_KEY + '=' + encodeURIComponent(v) + '; path=/; max-age=31536000; SameSite=Lax';
+        } catch (eCk) {}
+    }
+    var visitorUid = readStoredVisitorUid();
     if (!visitorUid) {
         visitorUid = 'v_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-        localStorage.setItem(STORAGE_KEY, visitorUid);
     }
+    storeVisitorUid(visitorUid);
 
     function adoptVisitorUid(nextUid, rotated) {
         nextUid = String(nextUid || '').trim();
@@ -135,9 +155,7 @@ var LC_WIDGET_BUILD = 315;
             return false;
         }
         visitorUid = nextUid;
-        try {
-            localStorage.setItem(STORAGE_KEY, visitorUid);
-        } catch (eStore) {}
+        storeVisitorUid(visitorUid);
         if (typeof restartVisitorPresenceRealtime === 'function') {
             setTimeout(restartVisitorPresenceRealtime, 0);
         }

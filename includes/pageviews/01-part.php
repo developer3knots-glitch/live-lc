@@ -172,7 +172,8 @@ function lc_mark_visitor_on_site(int $visitorId): void
         lc_db()->prepare('
             UPDATE visitors
             SET visit_started_at = IF(
-                    (
+                    visit_started_at IS NULL
+                    OR (
                         left_site_at IS NOT NULL
                         AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 300 SECOND)
                     )

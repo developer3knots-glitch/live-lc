@@ -362,27 +362,24 @@ try {
         $since = (int) ($row['seconds_since_seen'] ?? 999999);
         $leftSite = !empty($row['left_site_at']);
         $pageVisible = (int) ($row['page_visible'] ?? 1) === 1;
+        $tabHidden = false;
         if ($convStatus === 'waiting') {
             $status = 'queued';
         } elseif ($convStatus === 'active') {
             $status = 'chatting';
-        } elseif (!$leftSite && $since <= $onlineSec && $pageVisible) {
+        } elseif (!$leftSite && $since <= $onlineSec) {
+            // Background tab / switched app is still on the site — never drop the visit.
             $status = 'browsing';
-        } elseif (!$leftSite && $since <= $onlineSec && !$pageVisible) {
-            // Hidden-tab heartbeats keep last_seen warm — do not list as Browsing.
-            continue;
+            $tabHidden = !$pageVisible;
         } else {
             $status = 'left';
         }
 
-        $ownConvId = (int) ($row['conversation_id'] ?? 0);
+        // Another device on this IP is its own visit: link its chat, never borrow its status.
         $rowBrand = $trafficBrandId($row);
         $ipBrandKey = ($rowIp !== '' && $rowBrand > 0) ? ($rowIp . ':' . $rowBrand) : '';
-        $sharedChat = ($ipBrandKey !== '' && isset($openByIpBrand[$ipBrandKey])) ? $openByIpBrand[$ipBrandKey] : null;
-        $mirrorChat = $sharedChat && $ownConvId !== (int) $sharedChat['id'] && $status === 'browsing';
-        if ($mirrorChat) {
-            $status = $sharedChat['conv_status'] === 'waiting' ? 'queued' : 'chatting';
-        }
+        $mirrorChat = false;
+        $sharedChat = null;
 
         if ($countryFilter !== '' && lc_traffic_country_bucket((string) ($row['visitor_country'] ?? '')) !== $countryFilter) {
             continue;
@@ -479,7 +476,7 @@ try {
         } elseif ($status === 'chatting') {
             $activity = 'Chatting';
         } elseif ($status === 'browsing') {
-            $activity = 'Browsing';
+            $activity = $tabHidden ? 'Browsing (tab in background)' : 'Browsing';
         }
 
         $device = function_exists('lc_parse_user_agent')

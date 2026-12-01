@@ -1,6 +1,7 @@
 [
   { "file": "boot/01-boot.js", "desc": "Boot flags + identity (1/3)" },
   { "file": "boot/02-boot.js", "desc": "Boot nav hooks (2/3)" },
+  { "file": "presence/visits-outbox.js", "desc": "Visit events outbox (storage until server ack)" },
   { "file": "boot/03-boot.js", "desc": "Boot helpers + open initPageTracker (3/3)" },
 
   { "file": "presence/core/01-core.js", "desc": "Presence transport (inside tracker)" },

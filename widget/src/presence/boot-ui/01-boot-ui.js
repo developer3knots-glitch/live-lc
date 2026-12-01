@@ -4,13 +4,13 @@
     function setupReloadDetection() {
         window.addEventListener('keydown', function (e) {
             if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R'))) {
-                sessionStorage.setItem(RELOAD_FLAG_KEY, '1');
+                try { sessionStorage.setItem(RELOAD_FLAG_KEY, '1'); } catch (eS) {}
             }
         });
         if (window.navigation && window.navigation.addEventListener) {
             window.navigation.addEventListener('navigate', function (e) {
                 if (e.navigationType === 'reload') {
-                    sessionStorage.setItem(RELOAD_FLAG_KEY, '1');
+                    try { sessionStorage.setItem(RELOAD_FLAG_KEY, '1'); } catch (eS) {}
                 }
             });
         }
@@ -26,11 +26,11 @@
     }
 
     function isReloadNavigation() {
-        return sessionStorage.getItem(RELOAD_FLAG_KEY) === '1';
+        try { return sessionStorage.getItem(RELOAD_FLAG_KEY) === '1'; } catch (eS) { return false; }
     }
 
     function clearReloadNavigation() {
-        sessionStorage.removeItem(RELOAD_FLAG_KEY);
+        try { sessionStorage.removeItem(RELOAD_FLAG_KEY); } catch (eS) {}
     }
 
     var widgetStylesReady = false;

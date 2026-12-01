@@ -191,23 +191,33 @@
         }
     }
 
-    function schedule() {
-        // WS-only: never start an HTTP poll interval for traffic.
+    /**
+     * Quiet reconcile. WS frames paint instantly, but a phone that kills the tab
+     * never sends Left and a frame dropped during reconnect is never resent —
+     * without this the list stayed stale until the next event.
+     */
+    function schedule(ms) {
         stopSchedule();
+        timer = setInterval(function () {
+            if (document.hidden) return;
+            load({ quiet: true });
+        }, ms || 30000);
     }
 
     function initTrafficRealtime() {
         var cfg = window.LC_REALTIME || {};
         stopSchedule();
         if (cfg.mode !== 'ws' || !cfg.wsUrl || !window.LCRealtime) {
-            load(); // one-shot hydrate only
+            load();
+            schedule(10000);
             return;
         }
         fetch(base + '/api/realtime-token.php', { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (data) {
                 if (!data || !data.success || !data.token) {
-                    load(); // one-shot hydrate only
+                    load();
+                    schedule(10000);
                     return;
                 }
                 if (realtimeClient && realtimeClient.disconnect) {
@@ -220,14 +230,18 @@
                     fallbackPoll: function () { /* WS-only — no poll */ }
                 });
                 realtimeClient.on('connected', function () {
-                    stopSchedule();
-                    load(); // one-shot after reconnect
+                    load();
+                    schedule(30000);
                 });
                 realtimeClient.on('disconnected', function () {
-                    stopSchedule(); // no poll while down
+                    schedule(10000);
                 });
                 realtimeClient.on('traffic.changed', function (payload) {
                     payload = payload || {};
+                    if (payload.geo_only) {
+                        loadSoon();
+                        return;
+                    }
                     var presence = String(payload.presence || '').toLowerCase();
                     var urgent = !!(payload.notify || payload.is_new || payload.is_incoming
                         || presence === 'queued' || presence === 'left' || presence === 'chatting');
@@ -239,6 +253,7 @@
                 realtimeClient.connect();
             })
             .catch(function () {
-                load(); // one-shot hydrate only
+                load();
+                schedule(10000);
             });
     }

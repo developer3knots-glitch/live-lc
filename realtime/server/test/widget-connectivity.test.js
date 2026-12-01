@@ -230,6 +230,68 @@ test('server identity IP prefers the IPv4 it saw over the browser report', funct
   assert.equal(d.authoritative, false, 'CGNAT report is not an identity');
 });
 
+test('IP rotation uid is deterministic per (old uid, new IP) so parallel requests share one row', function () {
+  const out = php(PHP_BOOT + ` require 'includes/ip-resume/01-part.php';
+    $v = ['id' => 0, 'ip_address' => '39.45.10.20'];
+    $a = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.1.2', true);
+    $b = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.1.2', true);
+    $c = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.9.9', true);
+    $d = lc_visitor_for_current_ip($v, 'v_old_2', '111.88.1.2', true);
+    $same = lc_visitor_for_current_ip($v, 'v_old_1', '39.45.10.20', true);
+    $v6 = lc_visitor_for_current_ip($v, 'v_old_1', '2400:adc5:1:2::5', false);
+    echo json_encode([$a, $b, $c, $d, $same, $v6]);
+  `);
+  const [a, b, c, d, same, v6] = JSON.parse(out);
+  assert.equal(a.rotated, true);
+  assert.equal(a.visitor_uid, b.visitor_uid, 'same browser + same new IP → same uid');
+  assert.notEqual(a.visitor_uid, c.visitor_uid, 'different IP → different visit');
+  assert.notEqual(a.visitor_uid, d.visitor_uid, 'different browser → different visit');
+  assert.match(a.visitor_uid, /^v_[0-9a-f]{16}_[0-9a-f]{6}$/);
+  assert.equal(same.rotated, false);
+  assert.equal(v6.rotated, false, 'non-authoritative IPv6 view never rotates');
+});
+
+test('widget boots and keeps one uid when localStorage throws (cookie fallback)', function () {
+  const src = read('widget/src/boot/01-boot.js');
+  const start = src.indexOf("var STORAGE_KEY = 'lc_visitor_uid_'");
+  const end = src.indexOf('storeVisitorUid(visitorUid);', start) + 'storeVisitorUid(visitorUid);'.length;
+  const block = src.slice(start, end);
+  const throwing = { getItem: function () { throw new Error('SecurityError'); }, setItem: function () { throw new Error('SecurityError'); } };
+  const doc = { cookie: '' };
+  function boot() {
+    const ctx = { brandKey: 'bk', localStorage: throwing, document: doc, Date: Date, Math: Math, RegExp: RegExp, encodeURIComponent: encodeURIComponent, decodeURIComponent: decodeURIComponent };
+    vm.createContext(ctx);
+    vm.runInContext(block + ';this.uid = visitorUid;', ctx);
+    return ctx.uid;
+  }
+  const first = boot();
+  assert.match(first, /^v_\d+_[a-z0-9]+$/);
+  // emulate the browser cookie jar keeping only name=value
+  doc.cookie = doc.cookie.split(';')[0];
+  assert.equal(boot(), first, 'next page load reuses the same uid');
+});
+
+test('chatStore falls back to memory when sessionStorage is blocked', function () {
+  const src = read('widget/src/dom/03-dom.js');
+  const ctx = { window: {} };
+  Object.defineProperty(ctx.window, 'sessionStorage', { get: function () { throw new Error('SecurityError'); } });
+  vm.createContext(ctx);
+  vm.runInContext('var chatStoreSafe = null;\n' + extractFn(src, 'chatStore') + ';this.s = chatStore();', ctx);
+  ctx.s.setItem('k', 5);
+  assert.equal(ctx.s.getItem('k'), '5');
+  ctx.s.removeItem('k');
+  assert.equal(ctx.s.getItem('k'), null);
+});
+
+test('visitor endpoints rate-limit per browser, not a shared NAT IP', function () {
+  const pv = read('api/visitor-pageview.php');
+  assert.match(pv, /'uid:' \. substr\(\$visitorUid, 0, 80\) \. ':pageview', 120, 60/);
+  assert.match(pv, /'ip:' \. \$ip \. ':pageview', 3000, 60/);
+  assert.match(read('api/visitor-presence.php'), /'uid:' \. substr\(\$visitorUid, 0, 80\) \. ':presence', 240, 60/);
+  assert.doesNotMatch(pv, /lc_reuse_recent_same_browser\(/, 'no cross-device merge by IP + user agent');
+  assert.doesNotMatch(read('api/widget-init.php'), /lc_reuse_recent_same_browser\(/);
+});
+
 test('lc_valid_public_ipv4 rejects carrier NAT', function () {
   const out = php(PHP_BOOT + `echo json_encode([lc_valid_public_ipv4('100.64.0.1'), lc_valid_public_ipv4('100.127.9.9'), lc_valid_public_ipv4('100.63.0.1'), lc_valid_public_ipv4('8.8.8.8')]);`);
   assert.deepEqual(JSON.parse(out), [null, null, '100.63.0.1', '8.8.8.8']);

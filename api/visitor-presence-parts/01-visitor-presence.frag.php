@@ -23,7 +23,9 @@ if ($visitorUid === '') {
 }
 
 $ip = function_exists('lc_client_ip') ? lc_client_ip() : ($_SERVER['REMOTE_ADDR'] ?? '');
-if (!lc_rate_limit('ip:' . $ip . ':presence', 240, 60)) {
+// Node relays every visitor's presence from one server IP — limit per browser.
+if (!lc_rate_limit('uid:' . substr($visitorUid, 0, 80) . ':presence', 240, 60)
+    || !lc_rate_limit('ip:' . $ip . ':presence', 20000, 60)) {
     lc_json(['success' => false, 'error' => 'Too many requests'], 429);
 }
 

@@ -55,8 +55,25 @@
     }
 
     /** sessionStorage = survives page refresh, cleared when tab closes */
+    var chatStoreSafe = null;
+
+    /** sessionStorage, or an in-memory stand-in where storage access throws. */
     function chatStore() {
-        return window.sessionStorage;
+        if (chatStoreSafe) return chatStoreSafe;
+        try {
+            var ss = window.sessionStorage;
+            ss.setItem('lc_probe', '1');
+            ss.removeItem('lc_probe');
+            chatStoreSafe = ss;
+        } catch (eSs) {
+            var mem = {};
+            chatStoreSafe = {
+                getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+                setItem: function (k, v) { mem[k] = String(v); },
+                removeItem: function (k) { delete mem[k]; }
+            };
+        }
+        return chatStoreSafe;
     }
 
     function persistConversationId(id) {

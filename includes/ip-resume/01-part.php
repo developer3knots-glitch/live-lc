@@ -109,8 +109,11 @@ function lc_visitor_for_current_ip($visitor, string $visitorUid, string $current
         }
     }
 
-    // New public IP → mint a fresh visitor identity. Never merge two IPs into one row.
-    $newUid = 'v_' . bin2hex(random_bytes(8)) . '_' . substr((string) time(), -6);
+    // New public IP → new visitor identity. Never merge two IPs into one row.
+    // Derived from (old uid, new IP) so parallel requests from this browser
+    // (pageview + ping + init) land on the same row instead of minting twins.
+    $newUid = 'v_' . substr(hash('sha256', 'lc-rotate|' . $visitorUid . '|' . $current), 0, 16)
+        . '_' . substr(hash('crc32b', $current), 0, 6);
 
     return ['visitor' => null, 'visitor_uid' => $newUid, 'rotated' => true];
 }

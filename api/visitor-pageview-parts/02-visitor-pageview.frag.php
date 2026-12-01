@@ -147,7 +147,7 @@
     } elseif ($event === 'ping' && $durationSeconds > 0 && $pageUrl !== '') {
         lc_update_last_page_view_duration($visitorId, $brandId, $pageUrl, $durationSeconds);
     }
-    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl);
+    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, $brandId);
     if (!$isNewVisitor && $prevLastSeen) {
         $prevTs = strtotime((string) $prevLastSeen . ' UTC');
         // Quiet for 5 minutes, then a new hit: this is a new visit, not the old clock.

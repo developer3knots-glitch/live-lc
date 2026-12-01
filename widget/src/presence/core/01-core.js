@@ -62,7 +62,31 @@
             return data;
         }
 
+        var currentViewEventId = '';
+        var leaveQueuedForView = '';
+
+        function queueVisitOutboxEvent(extra) {
+            var kind = String((extra && extra.event) || '');
+            try {
+                if (kind === 'view') {
+                    currentViewEventId = queueVisitEvent('page_view', {
+                        url: window.location.href,
+                        title: document.title || '',
+                        referrer: document.referrer || ''
+                    });
+                } else if (kind === 'leave' && currentViewEventId && leaveQueuedForView !== currentViewEventId) {
+                    leaveQueuedForView = currentViewEventId;
+                    queueVisitEvent('page_leave', {
+                        url: extra.page_url || '',
+                        page_event_id: currentViewEventId,
+                        duration: extra.duration_seconds || 0
+                    });
+                }
+            } catch (eVisit) {}
+        }
+
         function postPageEvent(extra, useBeacon) {
+            queueVisitOutboxEvent(extra);
             var endpoint = siteUrl + '/api/visitor-pageview.php';
             var body = JSON.stringify(buildPayload(extra));
             if (useBeacon) {

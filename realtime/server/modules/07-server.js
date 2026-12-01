@@ -57,6 +57,7 @@
       visitorSse: visitorSse.size,
       visitorPending: visitorPending.size,
       visitorUnacked: visitorUnacked.size,
+      visits: visitsHealth(),
       channels: channels.length,
       lastMessageNew: lastMessageNew,
       detail: brief ? undefined : channels,
@@ -89,6 +90,7 @@ function wireWebSocket(server) {
     ws._lcAuthed = false;
     ws._lcUa = String((req && req.headers && req.headers['user-agent']) || '').slice(0, 400);
     ws._lcIp = visitorIpFromRequest(req);
+    ws._lcVisitIp = visitsIpFromRequest(req);
     ws._lcMissedPongs = 0;
     ws._lcSlot = (socketSlotSeq++) % SWEEP_SLICES;
     allSockets.add(ws);
@@ -153,6 +155,8 @@ function wireWebSocket(server) {
         registerVisitorSocket(ws);
         if (String(claims.role || '') === 'agent') {
           forwardAgentPresenceTouch(claims);
+        } else if (String(claims.role || '') === 'visitor') {
+          visitsOnVisitorAuth(claims);
         }
         const channels = Array.isArray(claims.channels) ? claims.channels : [];
         channels.forEach(function (ch) { subscribe(ws, String(ch)); });

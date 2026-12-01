@@ -25,7 +25,10 @@ if ($visitorUid === '' || $pageUrl === '') {
     $reportedIpv4 = $identityIp['from_browser'] ? $ip : null;
     $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
 
-if (!lc_rate_limit('ip:' . $ip . ':pageview', 120, 60)) {
+// Per browser, plus a loose per-IP ceiling: offices and mobile carrier NAT put
+// many real visitors behind one IP, and a tight IP cap was dropping their visits.
+if (!lc_rate_limit('uid:' . substr($visitorUid, 0, 80) . ':pageview', 120, 60)
+    || !lc_rate_limit('ip:' . $ip . ':pageview', 3000, 60)) {
     lc_json(['success' => false, 'error' => 'Too many requests. Please wait a moment.'], 429);
 }
 
@@ -53,18 +56,16 @@ try {
     $isNewVisitor = false;
     $returnKnown = false;
 
-    if (!$visitor && function_exists('lc_reuse_recent_same_browser')) {
-        $reused = lc_reuse_recent_same_browser($ip, $userAgent, $visitorUid);
-        if ($reused) {
-            $visitor = $reused;
-            $visitorUid = trim((string) ($reused['visitor_uid'] ?? $visitorUid));
-            $visitorUidRotated = true;
-        }
+    // A rotated uid may already exist (parallel request from this browser won the insert).
+    if (!$visitor && $visitorUidRotated) {
+        $stmt->execute([$visitorUid]);
+        $visitor = $stmt->fetch() ?: null;
     }
 
     if (!$visitor) {
         $storedIp = function_exists('lc_visitor_ip_for_storage') ? lc_visitor_ip_for_storage($ip) : $ip;
-        $country = $storedIp ? lc_resolve_country($storedIp) : '';
+        // Country is filled by the deferred geo lookup — never block the first hit on it.
+        $country = '';
         $created = function_exists('lc_insert_visitor_by_uid')
             ? lc_insert_visitor_by_uid(
                 $visitorUid,
@@ -301,7 +302,7 @@ try {
     } elseif ($event === 'ping' && $durationSeconds > 0 && $pageUrl !== '') {
         lc_update_last_page_view_duration($visitorId, $brandId, $pageUrl, $durationSeconds);
     }
-    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl);
+    lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, $brandId);
     if (!$isNewVisitor && $prevLastSeen) {
         $prevTs = strtotime((string) $prevLastSeen . ' UTC');
         // Quiet for 5 minutes, then a new hit: this is a new visit, not the old clock.
