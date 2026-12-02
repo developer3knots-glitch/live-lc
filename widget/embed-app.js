@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 319;
+var LC_WIDGET_BUILD = 320;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -5042,8 +5042,8 @@ var LC_WIDGET_BUILD = 319;
         if (!iso) {
             return '';
         }
-        var label = window.LCTime ? window.LCTime.formatClock(iso) : '';
-        return '<span class="lc-time" data-timestamp="' + esc(iso) + '" data-time-mode="clock">' + esc(label) + '</span>';
+        var label = window.LCTime ? window.LCTime.formatRelative(iso) : '';
+        return '<span class="lc-time" data-timestamp="' + esc(iso) + '">' + esc(label) + '</span>';
     }
 
     function formatDateLabel(ts) {
