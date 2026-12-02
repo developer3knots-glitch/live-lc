@@ -107,7 +107,7 @@
                         // Paint anything not in DOM — do not require mid > lastMsgId
                         // (a bad cursor bump used to permanently skip agent bubbles).
                         if (m.sender_type === 'system' && absorbPresenceLog(m.message, mid)) {
-                            syncBadgeFromPresenceLog(m.message, conversationId);
+                            syncBadgeFromPresenceLog(m.message, conversationId, m.created_at);
                             if (mid > lastMsgId) lastMsgId = mid;
                             return;
                         }
@@ -122,12 +122,12 @@
                             if (mid > lastMsgId) lastMsgId = mid;
                             added += 1;
                             if (m.sender_type === 'system' && isPresenceLogText(m.message)) {
-                                syncBadgeFromPresenceLog(m.message, conversationId);
+                                syncBadgeFromPresenceLog(m.message, conversationId, m.created_at);
                             }
                             if (m.sender_type === 'visitor') {
                                 playSound = true;
                                 // HTTP poll path — WS message.new is not required to clear Left
-                                noteVisitorMessaging(conversationId);
+                                noteVisitorMessaging(conversationId, null, m.created_at);
                             }
                         }
                         if (mid > lastMsgId) lastMsgId = mid;

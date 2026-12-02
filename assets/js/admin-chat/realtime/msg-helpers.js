@@ -7,7 +7,7 @@
         if (!selectedId || cid !== selectedId) return false;
         if (msg && msg.id) {
             if (msg.sender_type === 'visitor') {
-                noteVisitorMessaging(cid, payload && payload.visitor_presence);
+                noteVisitorMessaging(cid, payload && payload.visitor_presence, msg.created_at);
                 clearStickyVisitorDraft(cid, msg.message || '');
             }
             appendLiveMessage(msg);

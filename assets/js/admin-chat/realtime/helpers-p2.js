@@ -237,7 +237,7 @@
             }
         }
         if (m.sender_type === 'system' && absorbPresenceLog(m.message, mid)) {
-            syncBadgeFromPresenceLog(m.message, selectedId);
+            syncBadgeFromPresenceLog(m.message, selectedId, m.created_at);
             if (mid > lastMsgId) lastMsgId = mid;
             return;
         }
@@ -249,7 +249,7 @@
         stickToBottom = true;
         scrollMessagesToBottom(true);
         if (m.sender_type === 'system' && isPresenceLogText(m.message)) {
-            syncBadgeFromPresenceLog(m.message, selectedId);
+            syncBadgeFromPresenceLog(m.message, selectedId, m.created_at);
         }
         // Any path that paints a close system line must lock the composer immediately
         if (selectedId && isCloseSystemMessage(m)) {
@@ -257,7 +257,7 @@
         }
         if (m.sender_type === 'visitor') {
             // Poll and staff.message used to paint the bubble and leave LEFT SITE up.
-            noteVisitorMessaging(selectedId);
+            noteVisitorMessaging(selectedId, null, m.created_at);
             setPeerTypingVisible(false);
             markPriorAgentTicksRead(mid);
             if (!recentContinue(selectedId)) {

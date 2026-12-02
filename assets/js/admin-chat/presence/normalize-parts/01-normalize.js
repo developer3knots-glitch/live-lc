@@ -86,9 +86,23 @@
      * visitor.presence WS / DB flags lagged (root cause of ON CHAT + minimize line).
      */
 
-    function syncBadgeFromPresenceLog(text, conversationId) {
+    /**
+     * A message only says where the visitor is right now if it is recent. Node
+     * replays recent frames when the desk connects and the first poll paints the
+     * transcript: those old lines must not override the live status (reload flicker).
+     */
+    function presenceEvidenceStale(createdAt) {
+        if (!createdAt || !window.LCTime || !window.LCTime.parseTimestamp) return false;
+        var d = window.LCTime.parseTimestamp(createdAt);
+        if (!d) return false;
+        var now = window.LCTime.nowMs ? window.LCTime.nowMs() : Date.now();
+        return (now - d.getTime()) > 15000;
+    }
+
+    function syncBadgeFromPresenceLog(text, conversationId, createdAt) {
         text = String(text || '').replace(/\s+/g, ' ').trim();
         if (!text || !isPresenceLogText(text)) return;
+        if (presenceEvidenceStale(createdAt)) return;
         var cid = parseInt(conversationId, 10) || selectedId || 0;
         if (!cid) return;
         var status = 'active';

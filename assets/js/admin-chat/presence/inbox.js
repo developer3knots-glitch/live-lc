@@ -134,9 +134,9 @@
         }
     }
 
-    function noteVisitorMessaging(conversationId, hinted) {
+    function noteVisitorMessaging(conversationId, hinted, createdAt) {
         conversationId = parseInt(conversationId, 10) || 0;
-        if (!conversationId) return;
+        if (!conversationId || presenceEvidenceStale(createdAt)) return;
         var hintedNorm = normalizeVisitorPresence(hinted);
         var presence = (hintedNorm && !presenceMeansLeft(hintedNorm)) ? hintedNorm : {
             status: 'active',

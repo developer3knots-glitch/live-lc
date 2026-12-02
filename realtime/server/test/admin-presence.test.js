@@ -32,7 +32,14 @@ function makeDesk(opts) {
   const handlers = {};
   const ctx = {
     console: console,
-    window: { LCNotifyLeft: function () {} },
+    window: {
+      LCNotifyLeft: function () {},
+      // Server-synced clock (lc-time.js): message times are compared against this, not the admin PC.
+      LCTime: {
+        parseTimestamp: function (v) { const d = new Date(v); return isNaN(d.getTime()) ? null : d; },
+        nowMs: function () { return Date.now() - (opts.adminSkew || 0); },
+      },
+    },
     document: { getElementById: function (id) { return els[id] || null; }, createElement: function () { return {}; } },
     __hostNow: function () { return Date.now(); },
     __adminSkew: opts.adminSkew || 0,
@@ -186,3 +193,36 @@ test('20 refreshes with random arrival order always agree', function () {
   }
   assert.deepEqual(Array.from(outcomes), ['left/left']);
 });
+
+const away = function (ts) { return { status: 'away', widget_open: false, page_visible: false, presence_ts: ts }; };
+
+for (const skew of [0, 5 * MIN, -5 * MIN]) {
+  test('admin clock ' + (skew / MIN) + ' min: reload replays an old visitor message → stays Tab, no Active flash', function () {
+    const desk = makeDesk({ adminSkew: skew });
+    const cid = 701;
+    const t = Date.now();
+    desk.loadList([row(cid, away(t))]);
+    desk.open(cid);
+    const seen = [];
+    const oldMsg = new Date(Date.now() - skew - 2 * MIN).toISOString();
+    desk.ctx.noteVisitorMessaging(cid, null, oldMsg);
+    seen.push(desk.listStatus(cid) + '/' + desk.headerStatus());
+    desk.ctx.syncBadgeFromPresenceLog('Visitor returned to the tab', cid, oldMsg);
+    seen.push(desk.listStatus(cid) + '/' + desk.headerStatus());
+    desk.ws(cid, away(t));
+    seen.push(desk.listStatus(cid) + '/' + desk.headerStatus());
+    // Header stays blank until the first WS frame (WS owns live status); never Active.
+    assert.ok(seen.every(function (s) { return s.indexOf('active') === -1; }), JSON.stringify(seen));
+    assert.equal(seen[seen.length - 1], 'away/away');
+  });
+
+  test('admin clock ' + (skew / MIN) + ' min: a fresh visitor message still clears Left', function () {
+    const desk = makeDesk({ adminSkew: skew });
+    const cid = 702;
+    const t = Date.now();
+    desk.loadList([row(cid, left(t))]);
+    desk.open(cid);
+    desk.ctx.noteVisitorMessaging(cid, null, new Date(Date.now() - skew - 2000).toISOString());
+    assertBoth(desk, cid, 'active', 'fresh message');
+  });
+}

@@ -6,12 +6,12 @@ realtimeClient.on('message.new', function (payload) {
             var cid = parseInt(payload && payload.conversation_id, 10) || 0;
             var msg = payload && payload.message;
             if (cid && msg && msg.sender_type === 'system' && isPresenceLogText(msg.message)) {
-                syncBadgeFromPresenceLog(msg.message, cid);
+                syncBadgeFromPresenceLog(msg.message, cid, msg.created_at);
             }
             if (cid && msg && msg.sender_type === 'visitor') {
                 // Message means draft was sent — clear sticky, but keep a newer draft.
                 clearStickyVisitorDraft(cid, msg.message || '');
-                noteVisitorMessaging(cid, payload && payload.visitor_presence);
+                noteVisitorMessaging(cid, payload && payload.visitor_presence, msg.created_at);
             }
             if (handleStaffMessagePayload(payload)) {
                 if (msg && msg.sender_type === 'visitor') {

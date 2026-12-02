@@ -66,7 +66,7 @@
                 }
             }
             if (cid && msg && msg.sender_type === 'visitor') {
-                noteVisitorMessaging(cid, payload.visitor_presence);
+                noteVisitorMessaging(cid, payload.visitor_presence, msg.created_at || payload.last_message_at);
             }
             if (selectedId && cid === selectedId) {
                 if (msg && msg.id) {
