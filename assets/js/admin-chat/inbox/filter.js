@@ -1,12 +1,12 @@
 /**
  * admin-chat/inbox/filter.js — Single source of truth for tab membership.
  *
- * All: waiting + active (Left Site rows paint under "Left website", not Active)
- *      + closed only while the visitor is still on the site.
+ * All: only chats whose visitor is still on-site browsing —
+ *      waiting / active / closed-still-browsing. Left / not-browsing never listed.
  * My chats (active): mine only.
  * Unassigned (waiting): status waiting only — the "N incoming" badge counts the same.
  *
- * Live rows are never purged from memory on presence flicker.
+ * Live browsing rows are never purged from memory on presence flicker.
  */
     function inboxStatusIsLive(status) {
         status = String(status || '');
@@ -31,6 +31,20 @@
         return assignedId > 0 && !!c.is_supervising;
     }
 
+    /** True while visitor is Active / Minimized / Tab. Unknown presence keeps the row. */
+    function inboxVisitorStillBrowsing(c) {
+        if (!c) return false;
+        var id = parseInt(c.id, 10) || 0;
+        if (selectedId && id === (parseInt(selectedId, 10) || 0) && lastPresenceStatusKey) {
+            return lastPresenceStatusKey === 'active'
+                || lastPresenceStatusKey === 'minimized'
+                || lastPresenceStatusKey === 'away';
+        }
+        var presence = normalizeVisitorPresence(c.visitor_presence);
+        if (!presence) return true;
+        return !presenceMeansLeft(presence);
+    }
+
     /**
      * Closed row still belongs under "Closed · Still on site". The open thread uses
      * the header badge status (same truth as the Open bar); others use the row,
@@ -38,12 +52,7 @@
      */
     function closedRowStillBrowsing(c) {
         if (!c || String(c.status || '') !== 'closed') return false;
-        var id = parseInt(c.id, 10) || 0;
-        if (selectedId && id === (parseInt(selectedId, 10) || 0)) {
-            var key = selectedVisitorPresenceKey(c);
-            return key === 'active' || key === 'minimized' || key === 'away';
-        }
-        return visitorIsBrowsing(c);
+        return inboxVisitorStillBrowsing(c);
     }
 
     function conversationMatchesTab(c, tab) {
@@ -57,6 +66,8 @@
             return conversationIsUnassigned(c);
         }
         if (tab === 'all') {
+            // Not browsing / left website → never on All.
+            if (!inboxVisitorStillBrowsing(c)) return false;
             if (status === 'waiting') return true;
             if (status === 'active') {
                 return conversationAssignedToMe(c) || otherActiveVisibleOnAll(c);
@@ -69,26 +80,31 @@
 
     /**
      * Whether a row may be deleted from lastConversations.
-     * Selected thread and live All-tab rows are never purged here.
+     * Selected thread and browsing live All-tab rows are never purged here.
      */
     function inboxRowMayPurge(c, tab) {
         if (!c) return true;
         var id = parseInt(c.id, 10) || 0;
         if (selectedId && id === selectedId) return false;
-        if (tab === 'all' && inboxStatusIsLive(c.status)) return false;
+        tab = tab || currentTab;
+        // All: left-site rows may leave memory; browsing live rows stay.
+        if (tab === 'all') {
+            if (!inboxVisitorStillBrowsing(c)) return true;
+            if (inboxStatusIsLive(c.status)) return false;
+        }
         // My chats: never delete a still-active row from memory on presence/message
         // flicker — paint can hide it, HTTP/WS can restore assignee, but purge made
         // chats vanish until the next full inbox load.
-        if ((tab || currentTab) === 'active' && String(c.status || '') === 'active') {
+        if (tab === 'active' && String(c.status || '') === 'active') {
             return false;
         }
         // Unassigned: once claimed (active + assignee), purge so peers stop seeing it.
-        if ((tab || currentTab) === 'waiting' && String(c.status || '') === 'active'
+        if (tab === 'waiting' && String(c.status || '') === 'active'
             && (parseInt(c.agent_id, 10) || 0) > 0) {
             return true;
         }
         if (inboxSearch) return false;
-        return !conversationMatchesTab(c, tab || currentTab);
+        return !conversationMatchesTab(c, tab);
     }
 
     function digitsOnly(s) {
@@ -96,9 +112,9 @@
     }
 
     function filterConversations(list) {
-        // All / search keep the open thread listed so close/left never blanks it there.
+        // Search may keep the open thread listed. All never lists left/not-browsing.
         // Unassigned and My chats list strictly their own rows; the open pane stays open.
-        var keepSelected = currentTab === 'all' || !!inboxSearch;
+        var keepSelected = !!inboxSearch;
         list = (list || []).filter(function (c) {
             if (!c) return false;
             var id = parseInt(c.id, 10) || 0;

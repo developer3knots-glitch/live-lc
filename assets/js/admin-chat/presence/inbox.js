@@ -145,7 +145,7 @@
                     setText('lc-details-time-on-site', formatTimeOnSite(lastConversations[i]));
                 }
                 changed = true;
-                // Only closed + not-browsing may leave All. Live/selected never purged.
+                // Left site drops off All immediately (not browsing must not stay listed).
                 if (typeof inboxRowMayPurge === 'function' && inboxRowMayPurge(lastConversations[i], currentTab)) {
                     lastConversations = lastConversations.filter(function (row) {
                         return (parseInt(row.id, 10) || 0) !== conversationId;
@@ -157,8 +157,7 @@
             }
         }
         if (!changed) return;
-        // Closed browsing↔left, and active↔left, both move All-tab sections
-        // (Active must not keep LEFT SITE rows).
+        // Presence left/back changes All membership — always repaint on All.
         if (currentTab === 'all' || conversationRowStatus(conversationId) === 'closed') {
             paintConversationList(filterConversations(lastConversations));
         }

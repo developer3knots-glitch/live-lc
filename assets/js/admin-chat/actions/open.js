@@ -188,13 +188,13 @@
                 paintConversationList(filterConversations(lastConversations));
             }
         }
-        // Leaving a closed chat whose visitor already left: it only stayed because it was open.
+        // Leaving a not-browsing chat: it only stayed in memory while open.
         if (previousId && previousId !== id && !previousBlocked) {
             var leftRow = null;
             for (var li = 0; li < (lastConversations || []).length; li++) {
                 if ((parseInt(lastConversations[li].id, 10) || 0) === previousId) { leftRow = lastConversations[li]; break; }
             }
-            if (leftRow && String(leftRow.status || '') === 'closed' && inboxRowMayPurge(leftRow, currentTab)) {
+            if (leftRow && typeof inboxRowMayPurge === 'function' && inboxRowMayPurge(leftRow, currentTab)) {
                 lastConversations = lastConversations.filter(function (row) {
                     return (parseInt(row.id, 10) || 0) !== previousId;
                 });
