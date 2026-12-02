@@ -108,12 +108,7 @@ try {
         WHERE {$where}
         ORDER BY
             CASE c.status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,
-            COALESCE(
-                (SELECT MAX(m.created_at) FROM messages m
-                 WHERE m.conversation_id = c.id AND m.sender_type IN ('visitor','agent')),
-                c.last_message_at,
-                c.started_at
-            ) DESC,
+            COALESCE(c.started_at, c.last_message_at) DESC,
             c.id DESC
         LIMIT 500
     ";

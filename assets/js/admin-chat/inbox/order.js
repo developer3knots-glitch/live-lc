@@ -5,8 +5,8 @@
  * two office visitors never wipe each other. Closed rows may collapse
  * into the same visitor's live row.
  *
- * Display order: sticky session order; newcomers prepend once.
- * Message activity never reorders.
+ * Display order: brand-new chats always prepend (top of All / My chats).
+ * Existing rows keep their seat; message activity never reorders them.
  */
     function inboxRowIsLive(row) {
         var status = String((row && row.status) || '');
@@ -58,7 +58,7 @@
 
     /**
      * Keep chats glued in place. Existing ids stay where they were;
-     * only brand-new chats are prepended (newest created first among newcomers).
+     * only brand-new chats are prepended (newest started first among newcomers).
      * Message activity never reorders.
      */
     function applyStableInboxOrder(list) {
@@ -87,6 +87,7 @@
                 seen[id] = true;
             }
         });
+        // Newest started chat first — top of All / My chats / Unassigned.
         newcomers.sort(function (a, b) {
             return inboxCreatedStamp(b) - inboxCreatedStamp(a);
         });
@@ -95,6 +96,25 @@
             return parseInt(row.id, 10) || 0;
         }).filter(function (id) { return id > 0; });
         return out;
+    }
+
+    /** Force a chat to the top (new start / just assigned to me). */
+    function promoteInboxConversationToTop(conversationId) {
+        var id = parseInt(conversationId, 10) || 0;
+        if (!id || !lastConversations || !lastConversations.length) return false;
+        var row = null;
+        var rest = [];
+        lastConversations.forEach(function (r) {
+            if (!r) return;
+            if ((parseInt(r.id, 10) || 0) === id) row = r;
+            else rest.push(r);
+        });
+        if (!row) return false;
+        lastConversations = [row].concat(rest);
+        inboxStableIds = lastConversations.map(function (r) {
+            return parseInt(r.id, 10) || 0;
+        }).filter(function (x) { return x > 0; });
+        return true;
     }
 
     function collapseInboxConversations(list) {

@@ -236,7 +236,11 @@
                 var seeded = Object.assign({}, c);
                 if (selectedId && id === selectedId) seeded.unread = 0;
                 if (!seeded.visitor_name) seeded.visitor_name = 'Visitor';
+                // New chat → always top of All / My chats / Unassigned.
                 lastConversations = applyStableInboxOrder([seeded].concat(lastConversations || []));
+                if (typeof promoteInboxConversationToTop === 'function') {
+                    promoteInboxConversationToTop(id);
+                }
             }
         } else {
             var kept = null;

@@ -9,6 +9,11 @@
             status: 'active',
             agent_id: aid
         });
+        // Newly mine → top of My chats / All.
+        if (typeof promoteInboxConversationToTop === 'function') {
+            promoteInboxConversationToTop(convId);
+            paintConversationList(filterConversations(lastConversations));
+        }
         noteAdminThreadReopened(convId, 0);
         if ((parseInt(selectedId, 10) || 0) === (parseInt(convId, 10) || 0)) {
             renderThreadUi('assigned', { status: 'active', agent_id: aid });
