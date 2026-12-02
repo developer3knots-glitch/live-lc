@@ -61,20 +61,31 @@
     }
 
     var CLOCK_KEY = 'lc_clock_offset_v1';
-    var CLOCK_TTL_MS = 6 * 3600 * 1000;
+    var CLOCK_TTL_MS = 3600 * 1000;
+    var lastResyncAt = 0;
 
-    function syncClock() {
+    function requestClockResync() {
+        if (Date.now() - lastResyncAt < 60000) {
+            return;
+        }
+        lastResyncAt = Date.now();
+        syncClock(true);
+    }
+
+    function syncClock(skipCache) {
         var base = scriptSrc.split('?')[0].replace(/\/assets\/js\/[^\/]*$/, '');
         if (!base || base === scriptSrc.split('?')[0] || typeof fetch !== 'function') {
             return;
         }
-        try {
-            var cached = JSON.parse(global.localStorage.getItem(CLOCK_KEY) || 'null');
-            if (cached && cached.b === base && Date.now() - cached.at < CLOCK_TTL_MS && Date.now() >= cached.at) {
-                setClockOffset(cached.o);
-                return;
-            }
-        } catch (e) {}
+        if (!skipCache) {
+            try {
+                var cached = JSON.parse(global.localStorage.getItem(CLOCK_KEY) || 'null');
+                if (cached && cached.b === base && Date.now() - cached.at < CLOCK_TTL_MS && Date.now() >= cached.at) {
+                    setClockOffset(cached.o);
+                    return;
+                }
+            } catch (e) {}
+        }
         var sentAt = Date.now();
         fetch(base + '/api/time.php', { cache: 'no-store', credentials: 'omit' })
             .then(function (r) { return r.json(); })

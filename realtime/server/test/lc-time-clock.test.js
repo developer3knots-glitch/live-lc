@@ -113,6 +113,18 @@ test('widget (no admin flags) keeps relative labels', function () {
   assert.equal(w.LCTime.formatRelative(new Date(Date.now() - 5 * 60000).toISOString()), '5 min ago');
 });
 
+test('server clock gets fixed while a browser still holds the old offset: it re-syncs on its own', async function () {
+  const store = { lc_clock_offset_v1: JSON.stringify({ o: -100 * 60000, at: Date.now() - 60000, b: 'https://chat.example.com' }) };
+  const t = load({ store: store, serverNowMs: function () { return Date.now(); } });
+  assert.equal(t.calls.length, 0, 'cached offset used at boot');
+  // A message stamped by the now-correct server looks 100 min in the future.
+  assert.equal(t.LCTime.formatRelative(new Date().toISOString()), 'Just now');
+  await settle();
+  assert.equal(t.calls.length, 1, 're-measured once');
+  assert.equal(t.LCTime.formatRelative(new Date(Date.now() - 5 * 60000).toISOString()), '5 min ago');
+  assert.equal(JSON.parse(store.lc_clock_offset_v1).o, 0);
+});
+
 test('cached offset is reused without another request', async function () {
   const store = {};
   const first = load({ store: store, serverNowMs: function () { return Date.now() - HOUR; } });

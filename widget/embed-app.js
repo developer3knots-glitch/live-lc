@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 320;
+var LC_WIDGET_BUILD = 321;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -5444,7 +5444,7 @@ var LC_WIDGET_BUILD = 320;
             return;
         }
         var s = document.createElement('script');
-        s.src = siteUrl + '/assets/js/lc-time.js?v=44';
+        s.src = siteUrl + '/assets/js/lc-time.js?v=45';
         s.async = true;
         s.setAttribute('data-lc-time', '1');
         document.head.appendChild(s);

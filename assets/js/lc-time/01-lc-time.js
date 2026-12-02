@@ -138,6 +138,10 @@
 
         var diffMs = nowMs() - date.getTime();
         if (diffMs < 0) {
+            // A message from the future means the saved offset is stale (server clock was fixed).
+            if (diffMs < -60000) {
+                requestClockResync();
+            }
             return 'Just now';
         }
 
