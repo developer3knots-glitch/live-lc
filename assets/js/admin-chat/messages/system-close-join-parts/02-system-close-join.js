@@ -25,11 +25,10 @@
             try { clearPendingAttachment(); } catch (eClr) {}
         }
         closeMoreMenu();
-        // Header strip: don't leave "Active" looking like the chat is still live
-        var presenceText = document.getElementById('lc-visitor-presence-text');
-        if (presenceText && browsing && (lastPresenceStatusKey === 'active' || lastPresenceStatusKey === '')) {
-            presenceText.textContent = 'Browsing site';
-        } else if (presenceText && !browsing && (closedBy === 'leave' || lastPresenceStatusKey === 'left')) {
-            presenceText.textContent = 'Left website';
+        // Presence lives on the inbox pill only (thread header strip removed).
+        if (browsing && (lastPresenceStatusKey === 'active' || lastPresenceStatusKey === '')) {
+            lastPresenceStatusKey = 'away';
+        } else if (!browsing && (closedBy === 'leave' || lastPresenceStatusKey === 'left')) {
+            lastPresenceStatusKey = 'left';
         }
     }

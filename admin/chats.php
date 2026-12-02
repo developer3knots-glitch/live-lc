@@ -172,11 +172,6 @@ require __DIR__ . '/includes/header.php';
 
                 <!-- Kept for JS hooks; content mirrored to right details rail -->
                 <div class="lc-chat-context-bar" id="lc-chat-visitor-meta" hidden></div>
-                <div id="lc-visitor-presence-bar" class="lc-visitor-presence-bar" hidden role="status" aria-live="polite">
-                    <span class="lc-visitor-presence-dot" aria-hidden="true"></span>
-                    <span id="lc-visitor-presence-text">Visitor status unknown</span>
-                </div>
-
                 <div class="lc-chat-messages lc-chat-messages-pro" id="lc-messages"></div>
 
                 <div class="lc-typing-indicator" id="lc-typing-indicator" hidden aria-live="polite" aria-atomic="true">

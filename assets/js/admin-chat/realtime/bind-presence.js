@@ -14,7 +14,8 @@ realtimeClient.on('visitor.presence', function (payload) {
             // Presence paints UI only. Left/land/incoming alerts come from traffic.changed
             // (and conversation.updated) so the same leave cannot sound twice.
             // Pure WS paint — no HTTP reconcile (0 delay).
-            applyVisitorPresenceToInbox(cid, presence);
+            // Selected chat: badge is the single writer (inbox + header state). Applying
+            // inbox first then rejecting in the badge left TAB in the list + Left in the bar.
             if (selectedId && cid === selectedId) {
                 // Never force past presence_ts — older Active must not stomp Minimized.
                 setVisitorPresenceBadge(presence, { source: 'ws' });
@@ -26,6 +27,8 @@ realtimeClient.on('visitor.presence', function (payload) {
                 } else {
                     syncOpenAssignBar(cid);
                 }
+            } else {
+                applyVisitorPresenceToInbox(cid, presence);
             }
         });
         realtimeClient.on('traffic.changed', function (payload) {

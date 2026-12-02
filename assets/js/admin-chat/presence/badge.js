@@ -98,7 +98,8 @@
         }
         agentSawWidgetOpen = panelClosed ? false : !leftNow;
         lastPresenceStatusKey = leftNow ? 'left' : next;
-        // Live header strip — inbox badge alone felt "stuck" while this stayed hidden.
+        // Thread header strip was removed — it drifted from the inbox pill (TAB vs Left).
+        // Keep optional hooks updated if the nodes still exist (tests / old markup).
         var barLabel = presence.label
             || (leftNow ? 'Left website'
                 : (next === 'minimized' ? 'Chat minimized'
@@ -109,7 +110,7 @@
             barLabel = 'Browsing site';
         }
         if (bar) {
-            bar.hidden = false;
+            bar.hidden = true;
             bar.className = 'lc-visitor-presence-bar is-' + (leftNow ? 'left' : next);
         }
         if (textEl) textEl.textContent = barLabel;
