@@ -80,15 +80,34 @@ realtimeClient.on('message.new', function (payload) {
                 if (msg && (isPresenceLogText(msg.message) || isInactivityNotice(msg))) {
                     return;
                 }
-                if (!(msg && msg.sender_type === 'visitor' && recentContinue(cid))) {
-                    var otherEvent = (msg && isContinueSystemMessage(msg))
-                        ? 'chat_continued'
-                        : (cid === selectedId ? 'message_here' : 'message_other');
-                    var otherKey = otherEvent === 'chat_continued'
-                        ? ('cont:' + cid)
-                        : ('msg:' + (msg && msg.id ? msg.id : cid));
-                    playIncomingSound(otherEvent, otherKey);
+                // Never bell on agent/system lines (own reply used to ding every send).
+                if (msg && isContinueSystemMessage(msg)) {
+                    if (!recentContinue(cid)) {
+                        playIncomingSound('chat_continued', 'cont:' + cid);
+                    }
+                    return;
                 }
+                if (!msg || msg.sender_type !== 'visitor') {
+                    return;
+                }
+                if (recentContinue(cid)) {
+                    return;
+                }
+                // Open thread + tab visible: bubble is enough — no per-message bell.
+                if (cid === selectedId) {
+                    var pageHidden = false;
+                    try {
+                        pageHidden = !!(window.LCNotifyPageHidden && window.LCNotifyPageHidden())
+                            || document.hidden
+                            || document.visibilityState === 'hidden';
+                    } catch (eHid) { /* ignore */ }
+                    if (!pageHidden) {
+                        return;
+                    }
+                    playIncomingSound('message_here', 'msg:' + (msg.id || cid));
+                    return;
+                }
+                playIncomingSound('message_other', 'msg:' + (msg.id || cid));
             }
         });
         // Proven staff-room path (same as notes) — supervisors get agent replies here

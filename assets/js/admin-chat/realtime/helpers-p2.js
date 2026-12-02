@@ -260,8 +260,6 @@
             noteVisitorMessaging(selectedId, null, m.created_at);
             setPeerTypingVisible(false);
             markPriorAgentTicksRead(mid);
-            if (!recentContinue(selectedId)) {
-                playIncomingSound('message_here', 'msg:' + mid);
-            }
+            // Sound is owned by message.new (bind-messages) — painting must not bell again.
         }
     }

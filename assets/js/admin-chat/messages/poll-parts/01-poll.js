@@ -144,8 +144,17 @@
                         scrollMessagesToBottom(false);
                     }
                     if (playSound && !recentContinue(conversationId)) {
-                        playIncomingSound('message_here', 'msg:' + lastMsgId);
                         setPeerTypingVisible(false);
+                        // Open chat + visible tab: no per-message bell (WS owns alerts when hidden).
+                        var pageHidden = false;
+                        try {
+                            pageHidden = !!(window.LCNotifyPageHidden && window.LCNotifyPageHidden())
+                                || document.hidden
+                                || document.visibilityState === 'hidden';
+                        } catch (eHid) { /* ignore */ }
+                        if (pageHidden) {
+                            playIncomingSound('message_here', 'msg:' + lastMsgId);
+                        }
                     }
                     // Never re-lock from a stale close bubble if visitor already continued
                     if (sawClose && !sawContinueOrVisitor && c && c.status === 'closed') {
