@@ -144,7 +144,7 @@
                         scrollMessagesToBottom(false);
                     }
                     if (playSound && !recentContinue(conversationId)) {
-                        playIncomingSound('message_here', 'open-msg:' + conversationId + ':' + lastMsgId);
+                        playIncomingSound('message_here', 'msg:' + lastMsgId);
                         setPeerTypingVisible(false);
                     }
                     // Never re-lock from a stale close bubble if visitor already continued

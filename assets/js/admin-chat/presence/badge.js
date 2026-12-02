@@ -140,21 +140,6 @@
         showReturningVisitorToast._t = setTimeout(function () {
             el.classList.remove('is-visible');
         }, 6500);
-        if (window.Notification && Notification.permission === 'granted') {
-            try {
-                var retN = new Notification('Returning visitor', {
-                    body: (name || 'Visitor') + ' started a chat again',
-                    tag: 'lc-return-visitor',
-                    requireInteraction: false
-                });
-                retN.onclick = function () {
-                    try { window.focus(); } catch (eF) {}
-                    window.location.href = 'https://livechat.360cloud.site/admin/chats.php';
-                    try { retN.close(); } catch (eC) {}
-                };
-                setTimeout(function () {
-                    try { retN.close(); } catch (eAuto) {}
-                }, 10000);
-            } catch (e) { /* ignore */ }
-        }
+        // In-page toast only. OS banner comes from the shared notify path / web push —
+        // never open a second Notification here.
     }

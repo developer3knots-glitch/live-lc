@@ -41,17 +41,17 @@ self.addEventListener('push', function (event) {
             }
             var target = data.url || '/admin/chats.php';
             var quiet = data.silent === true;
+            // Stable tag (no Date.now) so the same event coalesces to one OS banner.
             var options = {
                 body: data.body || '',
-                tag: (data.tag || 'lc-push') + '-' + Date.now(),
+                tag: String(data.tag || 'lc-push').slice(0, 120),
                 timestamp: Date.now(),
-                renotify: true,
+                renotify: false,
                 data: { url: target }
             };
             if (quiet) {
                 options.silent = true;
                 options.renotify = false;
-                options.tag = data.tag || ('lc-push-' + Date.now());
             }
             return self.registration.showNotification(data.title || 'Live chat', options);
         })

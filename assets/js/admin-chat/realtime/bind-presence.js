@@ -11,18 +11,8 @@ realtimeClient.on('visitor.presence', function (payload) {
                 presence = liftPresenceOverLeft(presence, cid);
             }
             if (presence) wsPresenceByCid[cid] = presence;
-            if (presence && String(presence.status || '').toLowerCase() === 'left') {
-                if (window.LCNotifyLeft) {
-                    window.LCNotifyLeft({
-                        visitor_id: payload.visitor_id || presence.visitor_id || '',
-                        conversation_id: cid,
-                        name: payload.name || presence.name || '',
-                        presence: 'left'
-                    });
-                } else {
-                    playNotifyEvent('visitor_left', 'left:' + cid);
-                }
-            }
+            // Presence paints UI only. Left/land/incoming alerts come from traffic.changed
+            // (and conversation.updated) so the same leave cannot sound twice.
             // Pure WS paint — no HTTP reconcile (0 delay).
             applyVisitorPresenceToInbox(cid, presence);
             if (selectedId && cid === selectedId) {
@@ -58,7 +48,12 @@ realtimeClient.on('visitor.presence', function (payload) {
             if (presence === 'chatting') {
                 return;
             }
-            if (window.LCNotifyLand) {
+            // Only explicit land/return signals — never alert on bare traffic presence.
+            var wantLand = payload.notify === true || payload.notify === 1 || payload.notify === '1'
+                || payload.is_new === true || payload.is_new === 1 || payload.is_new === '1'
+                || payload.returning === true || payload.returning === 1 || payload.returning === '1'
+                || payload.is_returning === true || payload.is_returning === 1 || payload.is_returning === '1';
+            if (wantLand && window.LCNotifyLand) {
                 window.LCNotifyLand(payload, 'ws');
             }
         });

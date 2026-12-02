@@ -135,7 +135,7 @@
                 }).catch(function () {});
                 return Promise.resolve(null);
             }
-            return navigator.serviceWorker.register(base + '/sw-admin.js?v=6', { scope: base + '/admin/' })
+            return navigator.serviceWorker.register(base + '/sw-admin.js?v=7', { scope: base + '/admin/' })
                 .then(function (reg) {
                     swReg = reg;
                     return reg;

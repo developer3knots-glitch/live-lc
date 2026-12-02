@@ -33,32 +33,24 @@
         if (key && recentNotifyAt[key] && (now - recentNotifyAt[key]) < 2500) {
             return false;
         }
-        // Cross-tab: 4 admin tabs must not play 4 sounds / 4 desktop pushes
-        if (key && window.LCNotifyClaim && !window.LCNotifyClaim('chat:' + key, 4000)) {
+        // Same key space as admin-core (no chat:/browser: prefix) — one claim → one alert.
+        if (key && window.LCNotifyClaim && !window.LCNotifyClaim(key, 45000)) {
             return false;
         }
         if (key) recentNotifyAt[key] = now;
+
+        // Hidden tab/browser: web push owns the OS banner. Do not also sound/toast here.
+        if (window.LCNotifyPageHidden && window.LCNotifyPageHidden()) {
+            return false;
+        }
+        try {
+            if (document.hidden || document.visibilityState === 'hidden') {
+                return false;
+            }
+        } catch (eHid) { /* ignore */ }
+
         if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
             window.LCNotifySound.play({ force: true, event: eventName || 'message_here' });
-        }
-        if (window.LCNotifyBrowser) {
-            var browserTitles = {
-                visitor_left: 'Visitor left',
-                chat_closed: 'Chat closed',
-                chat_continued: 'Visitor continued the chat',
-                message_here: 'New message',
-                message_other: 'New message',
-                chat_new: 'Incoming chat',
-                chat_return: 'Returning visitor',
-                queue_waiting: 'Chat waiting'
-            };
-            window.LCNotifyBrowser({
-                event: event,
-                dedupe: 'browser:' + (key || event),
-                title: browserTitles[event] || 'Live chat',
-                body: browserTitles[event] || 'New live chat activity',
-                tag: 'lc-browser-' + (key || event)
-            });
         }
         if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
             window.LCTabNotify.pulse();

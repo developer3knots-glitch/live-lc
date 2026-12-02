@@ -25,6 +25,58 @@
             };
         }
 
+        /** Tab/browser in background — OS web push owns the alert. */
+        function pageIsBackground() {
+            try {
+                if (typeof document === 'undefined') return false;
+                if (document.hidden) return true;
+                if (document.visibilityState === 'hidden') return true;
+            } catch (eBg) { /* ignore */ }
+            return false;
+        }
+
+        function hasActiveServiceWorker() {
+            try {
+                return !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+            } catch (eSw) {
+                return false;
+            }
+        }
+
+        /**
+         * One delivery path per claimed event:
+         * - foreground → toast + sound (+ tab pulse); never OS banner
+         * - background + SW → web push only (skip local banner/sound)
+         * - background, no SW → local OS banner fallback
+         */
+        function deliverClaimedNotify(opts) {
+            opts = opts || {};
+            if (pageIsBackground()) {
+                if (!hasActiveServiceWorker() && opts.browser && typeof opts.browser === 'object') {
+                    fireBrowserPush(
+                        opts.browser.name,
+                        opts.browser.detail,
+                        opts.browser.key,
+                        opts.browser.options || {}
+                    );
+                }
+                return 'background';
+            }
+            if (typeof opts.toast === 'function') {
+                try { opts.toast(); } catch (eToast) { /* ignore */ }
+            }
+            if (opts.soundEvent && window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
+                window.LCNotifySound.play({ force: true, event: opts.soundEvent });
+            }
+            if (opts.pulse !== false && window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
+                window.LCTabNotify.pulse(1);
+            }
+            return 'foreground';
+        }
+
+        window.LCNotifyPageHidden = pageIsBackground;
+        window.LCNotifyDeliver = deliverClaimedNotify;
+
         function fireBrowserPush(name, detail, visitorKey, options) {
             options = options || {};
             if (!notifyHostOk()) return;
@@ -112,23 +164,29 @@
                 leftId = String(payload.name || 'visitor') + '|' + String(payload.page_path || payload.ip || '');
             }
             if (!canNotifyVisitor('left:' + leftId)) return false;
+            // Stamp every known alias so traffic.changed + conversation.updated cannot double-fire.
+            if (payload.visitor_id) window.LCNotifyStamp('left:' + payload.visitor_id);
+            if (payload.visitor_uid) window.LCNotifyStamp('left:' + payload.visitor_uid);
+            if (payload.conversation_id) window.LCNotifyStamp('left:' + payload.conversation_id);
             if (payload.visitor_id) unmarkKnown(payload.visitor_id);
             if (payload.visitor_uid) unmarkKnown(payload.visitor_uid);
             var name = payload.name || 'Visitor';
             var detail = payload.page_path || payload.ip || '';
-            showLandToast(name, detail, 'Visitor left');
-            fireBrowserPush(name, detail, 'left:' + leftId, {
-                title: 'Visitor left',
-                body: (name || 'Visitor') + ' left the website' + (detail ? ' — ' + detail : ''),
-                tag: 'lc-visitor-left-' + leftId,
-                url: trafficUrl
+            deliverClaimedNotify({
+                soundEvent: 'visitor_left',
+                toast: function () { showLandToast(name, detail, 'Visitor left'); },
+                browser: {
+                    name: name,
+                    detail: detail,
+                    key: 'left:' + leftId,
+                    options: {
+                        title: 'Visitor left',
+                        body: (name || 'Visitor') + ' left the website' + (detail ? ' — ' + detail : ''),
+                        tag: 'lc-visitor-left-' + leftId,
+                        url: trafficUrl
+                    }
+                }
             });
-            if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                window.LCNotifySound.play({ force: true, event: 'visitor_left' });
-            }
-            if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
             return true;
         }
 
@@ -142,27 +200,49 @@
                 return notifyLeft(payload);
             }
 
+            // Require an explicit land/return signal — bare traffic.changed must not alert.
+            var explicitLand = payload.notify === true || payload.notify === 1 || payload.notify === '1'
+                || payload.is_new === true || payload.is_new === 1 || payload.is_new === '1'
+                || payload.returning === true || payload.returning === 1 || payload.returning === '1'
+                || payload.is_returning === true || payload.is_returning === 1 || payload.is_returning === '1';
+            if (!explicitLand) {
+                return false;
+            }
+
             var vid = payload.visitor_id || payload.visitor_uid || '';
             var landReturningEarly = payload.returning === true || payload.returning === 1 || payload.returning === '1'
+                || payload.is_returning === true || payload.is_returning === 1 || payload.is_returning === '1'
                 || payload.is_new === false || payload.is_new === 0 || payload.is_new === '0';
             if (window.LCNotifyEnabled && !window.LCNotifyEnabled(landReturningEarly ? 'visitor_return' : 'visitor_new')) {
                 return false;
             }
-            if (!canNotifyVisitor(vid)) return false;
+            var landKey = vid
+                ? ('land:' + vid)
+                : ('land:' + (payload.conversation_id || (String(payload.name || 'visitor') + '|' + String(payload.page_path || payload.ip || ''))));
+            if (!canNotifyVisitor(landKey)) return false;
+            if (vid) window.LCNotifyStamp('land:' + vid);
+            if (payload.visitor_uid) window.LCNotifyStamp('land:' + payload.visitor_uid);
+            if (payload.conversation_id) window.LCNotifyStamp('land:' + payload.conversation_id);
 
             markKnown(vid, payload);
 
             var name = payload.name || 'Visitor';
             var detail = payload.page_path || payload.ip || '';
-            showLandToast(name, detail);
-            fireBrowserPush(name, detail, vid);
-            if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                var landReturning = payload.returning === true || payload.returning === 1 || payload.returning === '1'
-                    || payload.is_new === false || payload.is_new === 0 || payload.is_new === '0';
-                window.LCNotifySound.play({ force: true, event: landReturning ? 'visitor_return' : 'visitor_new' });
-            }
-            if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
+            var landReturning = landReturningEarly;
+            deliverClaimedNotify({
+                soundEvent: landReturning ? 'visitor_return' : 'visitor_new',
+                toast: function () { showLandToast(name, detail); },
+                browser: {
+                    name: name,
+                    detail: detail,
+                    key: landKey,
+                    options: {
+                        title: landReturning ? 'Returning visitor' : 'Visitor on site',
+                        body: (name || 'Visitor') + (detail ? ' — ' + detail : ' is browsing your website'),
+                        tag: 'lc-visitor-land-' + landKey,
+                        url: trafficUrl
+                    }
+                }
+            });
             return true;
         }

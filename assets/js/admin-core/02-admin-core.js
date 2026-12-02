@@ -156,6 +156,15 @@
             return ok;
         };
 
+        /** Mark alias keys so left:vid and left:cid cannot both alert. */
+        window.LCNotifyStamp = function (dedupeKey) {
+            var id = String(dedupeKey || '');
+            if (!id) return;
+            loadSeenMap();
+            seenAt[id] = Date.now();
+            saveSeenMap();
+        };
+
         function markKnown(id, row) {
             id = String(id || '');
             if (!id || !knownOnSite) return;

@@ -28,20 +28,22 @@
             var chatUrl = cid
                 ? (notifyBase + '/admin/chats.php?id=' + cid)
                 : (notifyBase + '/admin/chats.php');
-            showIncomingToast(name, detail, chatUrl, incomingTitle);
-            fireBrowserPush(name, detail, dedupeKey, {
-                title: incomingTitle,
-                body: incomingBody,
-                tag: 'lc-incoming-' + String(cid || dedupeKey),
-                url: chatUrl
-            });
             window.LC_INCOMING_AT = Date.now();
-            if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                window.LCNotifySound.play({ force: true, event: incomingEvent });
-            }
-            if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
+            deliverClaimedNotify({
+                soundEvent: incomingEvent,
+                toast: function () { showIncomingToast(name, detail, chatUrl, incomingTitle); },
+                browser: {
+                    name: name,
+                    detail: detail,
+                    key: dedupeKey,
+                    options: {
+                        title: incomingTitle,
+                        body: incomingBody,
+                        tag: 'lc-incoming-' + String(cid || dedupeKey),
+                        url: chatUrl
+                    }
+                }
+            });
             return true;
         }
 
@@ -68,19 +70,21 @@
             var chatUrl = cid
                 ? (notifyBase + '/admin/chats.php?id=' + cid)
                 : (notifyBase + '/admin/chats.php');
-            showTransferToast(line, note, chatUrl);
-            fireBrowserPush(visitor, note, dedupeKey, {
-                title: 'Chat transferred to you',
-                body: line + (note ? ' — ' + note : ''),
-                tag: 'lc-transfer-' + String(cid || dedupeKey),
-                url: chatUrl
+            deliverClaimedNotify({
+                soundEvent: 'chat_transfer',
+                toast: function () { showTransferToast(line, note, chatUrl); },
+                browser: {
+                    name: visitor,
+                    detail: note,
+                    key: dedupeKey,
+                    options: {
+                        title: 'Chat transferred to you',
+                        body: line + (note ? ' — ' + note : ''),
+                        tag: 'lc-transfer-' + String(cid || dedupeKey),
+                        url: chatUrl
+                    }
+                }
             });
-            if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                window.LCNotifySound.play({ force: true, event: 'chat_transfer' });
-            }
-            if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
             return true;
         }
 
@@ -88,6 +92,7 @@
         window.LCNotifyLand = notifyLand;
         window.LCNotifyIncoming = notifyIncomingChat;
         window.LCNotifyLeft = notifyLeft;
+        // Kept for older callers — routes through the same single-claim / visibility gate.
         window.LCNotifyBrowser = function (opts) {
             opts = opts || {};
             var eventName = String(opts.event || '');
@@ -96,11 +101,20 @@
             if (key && !canNotifyVisitor(key)) return false;
             var cid = parseInt(opts.conversation_id, 10) || 0;
             var url = opts.url || (cid ? (notifyBase + '/admin/chats.php?id=' + cid) : (notifyBase + '/admin/chats.php'));
-            fireBrowserPush(opts.name || 'Visitor', opts.detail || '', key || Date.now(), {
-                title: opts.title || 'Live chat',
-                body: opts.body || ((opts.name || 'Visitor') + (opts.detail ? ' — ' + opts.detail : '')),
-                tag: String(opts.tag || key || 'lc-alert'),
-                url: url
+            deliverClaimedNotify({
+                soundEvent: eventName || '',
+                pulse: !!eventName,
+                browser: {
+                    name: opts.name || 'Visitor',
+                    detail: opts.detail || '',
+                    key: key || String(Date.now()),
+                    options: {
+                        title: opts.title || 'Live chat',
+                        body: opts.body || ((opts.name || 'Visitor') + (opts.detail ? ' — ' + opts.detail : '')),
+                        tag: String(opts.tag || key || 'lc-alert'),
+                        url: url
+                    }
+                }
             });
             return true;
         };
@@ -113,23 +127,26 @@
             if (msg.sender_type && msg.sender_type !== 'visitor') return false;
             var cid = parseInt(payload.conversation_id, 10) || 0;
             var mid = parseInt(msg.id || payload.message_id, 10) || 0;
-            if (!canNotifyVisitor('msg:' + (mid || cid || ''))) return false;
+            var msgKey = 'msg:' + (mid || cid || '');
+            if (!canNotifyVisitor(msgKey)) return false;
             var text = String(msg.message || '').replace(/\s+/g, ' ').trim();
             if (text.length > 140) text = text.slice(0, 137) + '...';
             var name = payload.name || 'Visitor';
             var chatUrl = cid ? (notifyBase + '/admin/chats.php?id=' + cid) : (notifyBase + '/admin/chats.php');
-            fireBrowserPush(name, text, 'msg:' + (mid || cid), {
-                title: 'New message',
-                body: name + (text ? ' — ' + text : ' sent a message'),
-                tag: 'lc-msg-' + String(mid || cid),
-                url: chatUrl
+            deliverClaimedNotify({
+                soundEvent: 'message_other',
+                browser: {
+                    name: name,
+                    detail: text,
+                    key: msgKey,
+                    options: {
+                        title: 'New message',
+                        body: name + (text ? ' — ' + text : ' sent a message'),
+                        tag: 'lc-msg-' + String(mid || cid),
+                        url: chatUrl
+                    }
+                }
             });
-            if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                window.LCNotifySound.play({ force: true, event: 'message_other' });
-            }
-            if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
             return true;
         }
 
@@ -155,18 +172,20 @@
             if (!canNotifyVisitor('close:' + cid)) return;
             var closedName = payload.name || 'Visitor';
             var closedUrl = notifyBase + '/admin/chats.php?id=' + cid;
-            fireBrowserPush(closedName, '', 'close:' + cid, {
-                title: 'Chat closed',
-                body: closedName + ' closed the chat',
-                tag: 'lc-closed-' + cid,
-                url: closedUrl
+            deliverClaimedNotify({
+                soundEvent: 'chat_closed',
+                browser: {
+                    name: closedName,
+                    detail: '',
+                    key: 'close:' + cid,
+                    options: {
+                        title: 'Chat closed',
+                        body: closedName + ' closed the chat',
+                        tag: 'lc-closed-' + cid,
+                        url: closedUrl
+                    }
+                }
             });
-            if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                window.LCNotifySound.play({ force: true, event: 'chat_closed' });
-            }
-            if (window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
         }
 
         function handleTrafficEvent(payload) {

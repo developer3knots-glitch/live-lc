@@ -55,47 +55,52 @@
                     }
                 });
                 var waiting = parseInt(data.waiting_count, 10) || 0;
-                // New queue / returning visitor / unread (not first paint)
+                // New queue / returning visitor / unread (not first paint).
+                // When WS is live, traffic.changed / message.new already claimed the alert —
+                // inbox HTTP must not fire a second sound for the same event.
                 if (inboxSoundReady) {
-                    var continuedJustNow = false;
-                    Object.keys(recentNotifyAt).forEach(function (k) {
-                        if (k.indexOf('cont:') === 0 && (Date.now() - recentNotifyAt[k]) < 3000) {
-                            continuedJustNow = true;
-                        }
-                    });
-                    if (!continuedJustNow && (returningWaiting > lastReturningWaiting || waiting > lastInboxWaiting)) {
-                        var incomingRow = null;
-                        (data.conversations || []).forEach(function (c) {
-                            if (!c || c.status !== 'waiting') return;
-                            var rowId = parseInt(c.id, 10) || 0;
-                            if (!incomingRow || rowId > (parseInt(incomingRow.id, 10) || 0)) {
-                                incomingRow = c;
+                    var wsOwnsNotify = typeof isRealtimeWsLive === 'function' && isRealtimeWsLive();
+                    if (!wsOwnsNotify) {
+                        var continuedJustNow = false;
+                        Object.keys(recentNotifyAt).forEach(function (k) {
+                            if (k.indexOf('cont:') === 0 && (Date.now() - recentNotifyAt[k]) < 3000) {
+                                continuedJustNow = true;
                             }
                         });
-                        if (window.LCNotifyIncoming) {
-                            var incomingNote = {
-                                notify: true,
-                                is_incoming: true,
-                                conversation_id: incomingRow ? incomingRow.id : 0,
-                                name: (incomingRow && incomingRow.visitor_name) || returningName || 'Visitor',
-                                continued: false
-                            };
-                            if (incomingRow && (incomingRow.is_returning !== undefined || incomingRow.visitor_kind)) {
-                                incomingNote.returning = isReturningVisitor(incomingRow);
-                            } else if (!incomingRow && returningWaiting > lastReturningWaiting) {
-                                incomingNote.returning = true;
+                        if (!continuedJustNow && (returningWaiting > lastReturningWaiting || waiting > lastInboxWaiting)) {
+                            var incomingRow = null;
+                            (data.conversations || []).forEach(function (c) {
+                                if (!c || c.status !== 'waiting') return;
+                                var rowId = parseInt(c.id, 10) || 0;
+                                if (!incomingRow || rowId > (parseInt(incomingRow.id, 10) || 0)) {
+                                    incomingRow = c;
+                                }
+                            });
+                            if (window.LCNotifyIncoming) {
+                                var incomingNote = {
+                                    notify: true,
+                                    is_incoming: true,
+                                    conversation_id: incomingRow ? incomingRow.id : 0,
+                                    name: (incomingRow && incomingRow.visitor_name) || returningName || 'Visitor',
+                                    continued: false
+                                };
+                                if (incomingRow && (incomingRow.is_returning !== undefined || incomingRow.visitor_kind)) {
+                                    incomingNote.returning = isReturningVisitor(incomingRow);
+                                } else if (!incomingRow && returningWaiting > lastReturningWaiting) {
+                                    incomingNote.returning = true;
+                                }
+                                window.LCNotifyIncoming(incomingNote);
+                            } else if (returningWaiting > lastReturningWaiting) {
+                                if (!window.LCNotifyEnabled || window.LCNotifyEnabled('chat_return')) {
+                                    playIncomingSound('chat_return', 'queue-return');
+                                    showReturningVisitorToast(returningName);
+                                }
+                            } else if (!window.LCNotifyEnabled || window.LCNotifyEnabled('chat_new')) {
+                                playIncomingSound('chat_new', 'queue-new');
                             }
-                            window.LCNotifyIncoming(incomingNote);
-                        } else if (returningWaiting > lastReturningWaiting) {
-                            if (!window.LCNotifyEnabled || window.LCNotifyEnabled('chat_return')) {
-                                playIncomingSound('chat_return', 'queue-return');
-                                showReturningVisitorToast(returningName);
-                            }
-                        } else if (!window.LCNotifyEnabled || window.LCNotifyEnabled('chat_new')) {
-                            playIncomingSound('chat_new', 'queue-new');
+                        } else if (unreadTotal > lastInboxUnread && !(window.LC_INCOMING_AT && (Date.now() - window.LC_INCOMING_AT) < 4000)) {
+                            playIncomingSound('message_other', 'inbox-unread');
                         }
-                    } else if (unreadTotal > lastInboxUnread && !(window.LC_INCOMING_AT && (Date.now() - window.LC_INCOMING_AT) < 4000)) {
-                        playIncomingSound('message_other', 'inbox-unread');
                     }
                 } else {
                     inboxSoundReady = true;
