@@ -1160,6 +1160,69 @@ function noteVisitorSocketBack(claims) {
   });
 }
 
+/**
+ * Store Active / Minimized / Tab in the DB. Those frames only travel over WS, so
+ * without this the DB keeps whatever the last HTTP write said and a desk loading
+ * the inbox paints a stale status first, then flips when the WS replay lands.
+ * Trailing debounce per visitor; only status changes are written. Left is not
+ * written here (the widget beacons it and persistVisitorLeftHttp covers the rest).
+ */
+const PRESENCE_PERSIST_MS = envInt('LC_PRESENCE_PERSIST_MS', 1500);
+const presencePersistByUid = new Map(); // uid → { timer, pending, lastKey }
+
+function presencePersistKey(presence) {
+  return String(presence.status || '') + ':' + (presence.widget_open ? 1 : 0) + ':' + (presence.page_visible ? 1 : 0);
+}
+
+function schedulePresencePersist(uid, cid, presence) {
+  uid = String(uid || '');
+  if (!uid || !VISITOR_PRESENCE_URL || !presence) return;
+  const status = String(presence.status || '').toLowerCase();
+  if (!status) return;
+  let rec = presencePersistByUid.get(uid);
+  if (status === 'left') {
+    // Next status after Left must be written even if it matches the one before.
+    if (rec) {
+      if (rec.timer) clearTimeout(rec.timer);
+      presencePersistByUid.delete(uid);
+    }
+    return;
+  }
+  if (!rec) {
+    if (presencePersistByUid.size >= 20000) prunePresencePersist();
+    rec = { timer: null, pending: null, lastKey: '' };
+    presencePersistByUid.set(uid, rec);
+  }
+  rec.pending = { cid: parseInt(cid, 10) || 0, presence: presence };
+  if (rec.timer) return;
+  rec.timer = setTimeout(function () {
+    rec.timer = null;
+    const job = rec.pending;
+    rec.pending = null;
+    if (!job) return;
+    const key = presencePersistKey(job.presence);
+    if (key === rec.lastKey) return;
+    rec.lastKey = key;
+    postVisitorPresenceHttp({
+      visitor_uid: uid,
+      conversation_id: job.cid,
+      chat_open: job.presence.widget_open ? 1 : 0,
+      page_visible: job.presence.page_visible ? 1 : 0,
+      status: String(job.presence.status || ''),
+      presence_ts: job.presence.presence_ts || visitorClockNow(uid, 0),
+      event: 'presence',
+      persist_only: 1,
+    });
+  }, PRESENCE_PERSIST_MS);
+  if (rec.timer.unref) rec.timer.unref();
+}
+
+function prunePresencePersist() {
+  presencePersistByUid.forEach(function (rec, uid) {
+    if (!rec.timer) presencePersistByUid.delete(uid);
+  });
+}
+
 function postVisitorPresenceHttp(bodyObj) {
   if (!VISITOR_PRESENCE_URL) return;
   if (!bodyObj.conversation_id) delete bodyObj.conversation_id;
@@ -2688,6 +2751,7 @@ function wireWebSocket(server) {
           conversation_id: cid,
           visitor_presence: presence,
         });
+        schedulePresencePersist(claims.visitor_uid, cid, presence);
         if (needsConvSub && ws.readyState === 1) {
           try {
             ws.send(JSON.stringify({ type: 'subscribed', channel: convCh }));

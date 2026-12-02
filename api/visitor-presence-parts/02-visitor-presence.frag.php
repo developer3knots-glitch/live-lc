@@ -41,6 +41,11 @@
     }
     $windowOpenFlag = $windowFocused === null ? (int) ($row['window_focused'] ?? 1) : ($windowFocused ? 1 : 0);
 
+    if ($persistOnly) {
+        lc_set_visitor_engagement_flags($visitorId, $chatOpen, $pageVis, $presenceTs > 0 ? $presenceTs : 0, $windowFocused, true);
+        lc_json(['success' => true, 'event' => 'presence', 'persisted' => true]);
+    }
+
     // Badge FIRST for minimize/maximize — publish before MySQL writes so the
     // agent 250ms presence poll / WS backup is not waiting on DB + curl after.
     $earlyClientStatus = strtolower(trim((string) ($input['status'] ?? '')));

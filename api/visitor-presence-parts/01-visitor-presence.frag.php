@@ -29,6 +29,10 @@ if (!lc_rate_limit('uid:' . substr($visitorUid, 0, 80) . ':presence', 240, 60)
     lc_json(['success' => false, 'error' => 'Too many requests'], 429);
 }
 
+// Node storing a status it already fanned out over WS: write the flags only —
+// no re-publish, no transcript line. Never used for Left.
+$persistOnly = !empty($input['persist_only']) && empty($input['left_site']);
+
 $parseFlag = static function ($raw): ?bool {
     if ($raw === null) {
         return null;
@@ -123,7 +127,7 @@ try {
     // A slow minimize can arrive after a newer pulse. Still write that one line.
     // Flags stay on the newer pulse. Left never writes a chat line.
     if ($presenceTs > 0 && $prevTs > 0 && $presenceTs < $prevTs) {
-        $staleMinimize = $conversationId > 0
+        $staleMinimize = !$persistOnly && $conversationId > 0
             && !$leftEarly
             && $clientStatusEarly !== 'left'
             && ($chatOpenEarly === false || $clientStatusEarly === 'minimized');

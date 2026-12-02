@@ -30,6 +30,10 @@ if (!lc_rate_limit('uid:' . substr($visitorUid, 0, 80) . ':presence', 240, 60)
     lc_json(['success' => false, 'error' => 'Too many requests'], 429);
 }
 
+// Node storing a status it already fanned out over WS: write the flags only —
+// no re-publish, no transcript line. Never used for Left.
+$persistOnly = !empty($input['persist_only']) && empty($input['left_site']);
+
 $parseFlag = static function ($raw): ?bool {
     if ($raw === null) {
         return null;
@@ -124,7 +128,7 @@ try {
     // A slow minimize can arrive after a newer pulse. Still write that one line.
     // Flags stay on the newer pulse. Left never writes a chat line.
     if ($presenceTs > 0 && $prevTs > 0 && $presenceTs < $prevTs) {
-        $staleMinimize = $conversationId > 0
+        $staleMinimize = !$persistOnly && $conversationId > 0
             && !$leftEarly
             && $clientStatusEarly !== 'left'
             && ($chatOpenEarly === false || $clientStatusEarly === 'minimized');
@@ -213,6 +217,11 @@ try {
         $pageVisible = $pageVis ? 1 : 0;
     }
     $windowOpenFlag = $windowFocused === null ? (int) ($row['window_focused'] ?? 1) : ($windowFocused ? 1 : 0);
+
+    if ($persistOnly) {
+        lc_set_visitor_engagement_flags($visitorId, $chatOpen, $pageVis, $presenceTs > 0 ? $presenceTs : 0, $windowFocused, true);
+        lc_json(['success' => true, 'event' => 'presence', 'persisted' => true]);
+    }
 
     // Badge FIRST for minimize/maximize — publish before MySQL writes so the
     // agent 250ms presence poll / WS backup is not waiting on DB + curl after.

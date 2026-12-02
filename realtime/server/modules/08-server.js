@@ -151,6 +151,7 @@
           conversation_id: cid,
           visitor_presence: presence,
         });
+        schedulePresencePersist(claims.visitor_uid, cid, presence);
         if (needsConvSub && ws.readyState === 1) {
           try {
             ws.send(JSON.stringify({ type: 'subscribed', channel: convCh }));
