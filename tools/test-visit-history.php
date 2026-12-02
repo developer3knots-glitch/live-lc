@@ -159,6 +159,22 @@ $db->prepare('UPDATE visitors SET visit_started_at = ?, left_site_at = ?, last_s
 lc_mark_visitor_on_site($v);
 check('each return adds one history row', count(history($v)) === 2, json_encode(history($v)));
 
+// Back after two weeks with no leave beacon. widget-init / geo bump last_seen
+// earlier in the same request, so only visit_seen_at shows the silence.
+$v = visitor(14 * 86400, 14 * 86400 - 600, -1);
+$db->prepare('UPDATE visitors SET visit_seen_at = last_seen, last_seen = UTC_TIMESTAMP() WHERE id = ?')->execute([$v]);
+$before = row($v);
+lc_mark_visitor_on_site($v);
+$h = history($v);
+check('back after weeks (last_seen already bumped): new visit', row($v)['visit_started_at'] !== $before['visit_started_at'], json_encode(row($v)));
+check('the weeks-old visit ends at its last sign, not now', count($h) === 1 && $h[0]['ended_at'] === $before['visit_seen_at'], json_encode($h));
+
+// Same, for a row from before visit_seen_at existed: the old start decides.
+$v = visitor(3 * 86400, 0, -1);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_on_site($v);
+check('legacy row with fresh last_seen but a days-old start: new visit', row($v)['visit_started_at'] !== $start);
+
 // The Traffic API history query, run as written in api/agent-traffic.php.
 $src = (string) file_get_contents(__DIR__ . '/../api/agent-traffic.php');
 if (preg_match('/\$histStmt = \$db->prepare\("(.+?)"\);/s', $src, $m)) {
@@ -204,6 +220,19 @@ check('IP change keeps the uid and row', !$bind['rotated'] && $bind['visitor_uid
 check('IP change makes the new IP current', row($v)['ip_address'] === '111.88.1.2' && row($v)['ipv4_address'] === '111.88.1.2', json_encode(row($v)));
 check('both IPs are in the history', $ips === ['111.88.1.2', '39.45.10.20'], json_encode($ips));
 check('IP change keeps the visit clock', row($v)['visit_started_at'] === $start && history($v) === []);
+
+// Node's alive report keeps a live visit going but cannot revive a days-old one.
+require_once __DIR__ . '/../includes/visits.php';
+$live = visitor(600, 30, -1);
+$asleep = visitor(5 * 86400, 5 * 86400, -1);
+$db->prepare("UPDATE visitors SET visitor_uid = CONCAT('v_alive_', id), visit_seen_at = last_seen WHERE id IN (?, ?)")->execute([$live, $asleep]);
+$staleSeen = row($asleep)['visit_seen_at'];
+lc_visits_touch_visitors_seen($db, [0 => ['v_alive_' . $live, 'v_alive_' . $asleep]]);
+check('alive report extends a live visit', strtotime(row($live)['visit_seen_at'] . ' UTC') >= time() - 5, json_encode(row($live)));
+check('alive report does not revive a sleeping tab', row($asleep)['visit_seen_at'] === $staleSeen && strtotime(row($asleep)['last_seen'] . ' UTC') >= time() - 5, json_encode(row($asleep)));
+$start = row($asleep)['visit_started_at'];
+lc_mark_visitor_on_site($asleep);
+check('the woken tab starts a new visit', row($asleep)['visit_started_at'] !== $start);
 
 echo $fail === 0 ? "\nall passed\n" : "\n$fail failed\n";
 exit($fail === 0 ? 0 : 1);

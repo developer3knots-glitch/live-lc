@@ -394,11 +394,27 @@ function lc_visits_touch_visitors_seen(PDO $db, array $uidsByBrand): int
             }
         }
     }
+    if (function_exists('lc_ensure_visitor_presence_schema')) {
+        lc_ensure_visitor_presence_schema();
+    }
     $touched = 0;
     foreach (array_chunk(array_keys($uids), 500) as $chunk) {
         $ph = implode(',', array_fill(0, count($chunk), '?'));
-        $stmt = $db->prepare("UPDATE visitors SET last_seen = UTC_TIMESTAMP() WHERE visitor_uid IN ({$ph}) AND left_site_at IS NULL");
-        $stmt->execute($chunk);
+        try {
+            // visit_seen_at only extends a live visit: a tab waking from days of sleep
+            // must still look idle when its next hit reaches lc_mark_visitor_on_site.
+            $stmt = $db->prepare("
+                UPDATE visitors
+                SET last_seen = UTC_TIMESTAMP(),
+                    visit_seen_at = IF(visit_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1800 SECOND), UTC_TIMESTAMP(), visit_seen_at)
+                WHERE visitor_uid IN ({$ph}) AND left_site_at IS NULL
+            ");
+            $stmt->execute($chunk);
+        } catch (PDOException $e) {
+            // visit_seen_at not added yet (pageviews schema not loaded in this request).
+            $stmt = $db->prepare("UPDATE visitors SET last_seen = UTC_TIMESTAMP() WHERE visitor_uid IN ({$ph}) AND left_site_at IS NULL");
+            $stmt->execute($chunk);
+        }
         $touched += $stmt->rowCount();
     }
     return $touched;

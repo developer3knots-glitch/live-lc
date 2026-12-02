@@ -50,6 +50,10 @@ function lc_ensure_visitor_presence_schema(): void
         if (!in_array('visit_started_at', $cols, true)) {
             lc_db()->exec('ALTER TABLE visitors ADD COLUMN visit_started_at DATETIME NULL DEFAULT NULL AFTER created_at');
         }
+        if (!in_array('visit_seen_at', $cols, true)) {
+            lc_db()->exec('ALTER TABLE visitors ADD COLUMN visit_seen_at DATETIME NULL DEFAULT NULL AFTER visit_started_at');
+            lc_db()->exec('UPDATE visitors SET visit_seen_at = last_seen WHERE visit_started_at IS NOT NULL');
+        }
         if (!in_array('return_known', $cols, true)) {
             lc_db()->exec('ALTER TABLE visitors ADD COLUMN return_known TINYINT(1) NOT NULL DEFAULT 0');
         }
@@ -113,7 +117,7 @@ function lc_mark_visitor_visit_started(int $visitorId): void
     lc_ensure_visitor_presence_schema();
     $before = lc_visit_history_snapshot($visitorId);
     try {
-        lc_db()->prepare('UPDATE visitors SET visit_started_at = UTC_TIMESTAMP() WHERE id = ?')
+        lc_db()->prepare('UPDATE visitors SET visit_started_at = UTC_TIMESTAMP(), visit_seen_at = UTC_TIMESTAMP() WHERE id = ?')
             ->execute([$visitorId]);
     } catch (Throwable $e) {
     }
@@ -163,9 +167,13 @@ function lc_mark_visitor_on_site(int $visitorId, bool $pageReload = false): void
         // row, clock from 0, new landed time). Only a page that was just
         // reloaded keeps it — a reload the widget could not tell apart from a
         // tab close (e.g. Safari's toolbar button) still marks Left on unload.
-        // No leave at all (phone killed the tab, crash): a new visit only after
-        // 30 minutes of silence — the same idle rule as includes/visits.php.
-        // last_seen stays fresh from Node's 60 s alive report while connected.
+        // No leave at all (phone killed the tab, crash): a new visit after 30
+        // minutes of silence — the same idle rule as includes/visits.php.
+        // Silence is visit_seen_at, not last_seen: widget-init, geo and
+        // engagement updates bump last_seen earlier in the same request, which
+        // made a visitor back after weeks continue the old visit. Rows from
+        // before visit_seen_at existed fall back to the visit start.
+        // visit_seen_at stays fresh from Node's 60 s alive report while connected.
         lc_db()->prepare('
             UPDATE visitors
             SET visit_started_at = IF(
@@ -174,13 +182,11 @@ function lc_mark_visitor_on_site(int $visitorId, bool $pageReload = false): void
                         left_site_at IS NOT NULL
                         AND NOT (? = 1 AND left_site_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND))
                     )
-                    OR (
-                        last_seen IS NOT NULL
-                        AND last_seen < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1800 SECOND)
-                    ),
+                    OR COALESCE(visit_seen_at, visit_started_at) < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1800 SECOND),
                     UTC_TIMESTAMP(),
                     visit_started_at
                 ),
+                visit_seen_at = UTC_TIMESTAMP(),
                 left_site_at = NULL,
                 left_reason = NULL,
                 last_seen = UTC_TIMESTAMP()
