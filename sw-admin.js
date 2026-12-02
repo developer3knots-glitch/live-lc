@@ -33,11 +33,10 @@ self.addEventListener('push', function (event) {
                 var url = client && client.url ? client.url : '';
                 var onAdmin = url.indexOf('/admin/') !== -1 || url.indexOf('/admin?') !== -1;
                 if (!onAdmin) continue;
-                // Minimized mobile Chrome can still report the tab as visible.
-                // Only skip the banner when this admin window is actually focused.
-                if (client.focused === true) {
-                    return;
-                }
+                // Any open admin tab owns the alert (WS → local OS banner). Showing
+                // push too caused doubles when focused, and "focused-only" skip left
+                // background tabs with neither push nor local banner.
+                return;
             }
             var target = data.url || '/admin/chats.php';
             var quiet = data.silent === true;

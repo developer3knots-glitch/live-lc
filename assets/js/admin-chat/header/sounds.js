@@ -39,15 +39,46 @@
         }
         if (key) recentNotifyAt[key] = now;
 
-        // Hidden tab/browser: web push owns the OS banner. Do not also sound/toast here.
-        if (window.LCNotifyPageHidden && window.LCNotifyPageHidden()) {
+        // Hidden tab: OS banner via shared deliver path (no in-tab sound/toast).
+        var pageHidden = false;
+        try {
+            pageHidden = !!(window.LCNotifyPageHidden && window.LCNotifyPageHidden())
+                || document.hidden
+                || document.visibilityState === 'hidden';
+        } catch (eHid) { /* ignore */ }
+        if (pageHidden) {
+            if (window.LCNotifyDeliver) {
+                var titleMap = {
+                    message_here: 'New message',
+                    message_other: 'New message',
+                    chat_new: 'Incoming chat',
+                    chat_return: 'Returning visitor',
+                    chat_continued: 'Chat continued',
+                    queue_waiting: 'Chat waiting',
+                    visitor_new: 'Visitor on site',
+                    visitor_return: 'Returning visitor',
+                    visitor_left: 'Visitor left',
+                    chat_closed: 'Chat closed',
+                    chat_transfer: 'Chat transferred'
+                };
+                var title = titleMap[event] || 'Live chat';
+                var baseUrl = String(window.LC_BASE_URL || '').replace(/\/$/, '');
+                window.LCNotifyDeliver({
+                    browser: {
+                        name: title,
+                        detail: '',
+                        key: key || event,
+                        options: {
+                            title: title,
+                            body: title,
+                            tag: 'lc-evt-' + String(key || event).slice(0, 100),
+                            url: baseUrl + '/admin/chats.php'
+                        }
+                    }
+                });
+            }
             return false;
         }
-        try {
-            if (document.hidden || document.visibilityState === 'hidden') {
-                return false;
-            }
-        } catch (eHid) { /* ignore */ }
 
         if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
             window.LCNotifySound.play({ force: true, event: eventName || 'message_here' });

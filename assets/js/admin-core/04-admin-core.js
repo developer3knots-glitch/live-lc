@@ -35,24 +35,20 @@
             return false;
         }
 
-        function hasActiveServiceWorker() {
-            try {
-                return !!(navigator.serviceWorker && navigator.serviceWorker.controller);
-            } catch (eSw) {
-                return false;
-            }
-        }
-
         /**
          * One delivery path per claimed event:
          * - foreground → toast + sound (+ tab pulse); never OS banner
-         * - background + SW → web push only (skip local banner/sound)
-         * - background, no SW → local OS banner fallback
+         * - background → local OS banner via SW showNotification / Notification API
+         *   (open admin tab owns the alert; server push is suppressed while any
+         *   admin client exists — see sw-admin.js)
          */
         function deliverClaimedNotify(opts) {
             opts = opts || {};
             if (pageIsBackground()) {
-                if (!hasActiveServiceWorker() && opts.browser && typeof opts.browser === 'object') {
+                // Always show a local OS banner while this tab is open-but-hidden.
+                // Skipping when a SW was registered left agents with no banner when
+                // push subscription / server push lagged or failed.
+                if (opts.browser && typeof opts.browser === 'object') {
                     fireBrowserPush(
                         opts.browser.name,
                         opts.browser.detail,
