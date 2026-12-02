@@ -66,7 +66,7 @@
             }
         }
 
-        var rel = relativeTime(c.last_message_at || c.started_at);
+        var rel = relativeTime(c.started_at || c.created_at || c.last_message_at);
         var timeEl = el.querySelector('.lc-chat-item-time');
         if (rel) {
             if (timeEl) {

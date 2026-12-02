@@ -13,7 +13,8 @@
         html += '<div class="lc-chat-item-body">';
         html += '<div class="lc-chat-item-top">';
         html += '<strong>' + esc(name) + '</strong>';
-        var rel = relativeTime(c.last_message_at || c.started_at);
+        // Chat start time — not last message (rejoin must not look like a new start).
+        var rel = relativeTime(c.started_at || c.created_at || c.last_message_at);
         if (rel) {
             html += '<span class="lc-chat-item-time">' + esc(rel) + '</span>';
         }

@@ -1,12 +1,12 @@
 /**
- * admin-chat/inbox/order.js — Stable create-order + safe collapse.
+ * admin-chat/inbox/order.js — Start-time order + safe collapse.
  *
  * Identity: every row keys by visitor_uid/visitor_id (never IP/email) so
  * two office visitors never wipe each other. Closed rows may collapse
  * into the same visitor's live row.
  *
- * Display order: brand-new chats always prepend (top of All / My chats).
- * Existing rows keep their seat; message activity never reorders them.
+ * Display order: newest started_at first (All / My chats / Unassigned).
+ * Messages never change started_at, so they do not reshuffle the list.
  */
     function inboxRowIsLive(row) {
         var status = String((row && row.status) || '');
@@ -57,48 +57,23 @@
     }
 
     /**
-     * Keep chats glued in place. Existing ids stay where they were;
-     * only brand-new chats are prepended (newest started first among newcomers).
-     * Message activity never reorders.
+     * Newest chat start first. Same sort on every refresh so a brand-new
+     * conversation always lands above older ones (All + My chats).
      */
     function applyStableInboxOrder(list) {
-        list = list || [];
-        var byId = {};
-        list.forEach(function (row) {
-            if (!row) return;
-            var id = parseInt(row.id, 10) || 0;
-            if (id > 0) byId[id] = row;
+        var out = (list || []).filter(function (row) { return !!row; });
+        out.sort(function (a, b) {
+            var d = inboxCreatedStamp(b) - inboxCreatedStamp(a);
+            if (d !== 0) return d;
+            return (parseInt(b.id, 10) || 0) - (parseInt(a.id, 10) || 0);
         });
-        var out = [];
-        var seen = {};
-        (inboxStableIds || []).forEach(function (id) {
-            id = parseInt(id, 10) || 0;
-            if (id > 0 && byId[id] && !seen[id]) {
-                out.push(byId[id]);
-                seen[id] = true;
-            }
-        });
-        var newcomers = [];
-        list.forEach(function (row) {
-            if (!row) return;
-            var id = parseInt(row.id, 10) || 0;
-            if (id > 0 && !seen[id]) {
-                newcomers.push(row);
-                seen[id] = true;
-            }
-        });
-        // Newest started chat first — top of All / My chats / Unassigned.
-        newcomers.sort(function (a, b) {
-            return inboxCreatedStamp(b) - inboxCreatedStamp(a);
-        });
-        out = newcomers.concat(out);
         inboxStableIds = out.map(function (row) {
             return parseInt(row.id, 10) || 0;
         }).filter(function (id) { return id > 0; });
         return out;
     }
 
-    /** Force a chat to the top (new start / just assigned to me). */
+    /** Force a chat to the top (missing started_at / just assigned). */
     function promoteInboxConversationToTop(conversationId) {
         var id = parseInt(conversationId, 10) || 0;
         if (!id || !lastConversations || !lastConversations.length) return false;
@@ -110,10 +85,11 @@
             else rest.push(r);
         });
         if (!row) return false;
-        lastConversations = [row].concat(rest);
-        inboxStableIds = lastConversations.map(function (r) {
-            return parseInt(r.id, 10) || 0;
-        }).filter(function (x) { return x > 0; });
+        // Ensure sort puts it first even if started_at was missing on the wire.
+        if (!row.started_at && !row.created_at) {
+            row = Object.assign({}, row, { started_at: serverNowIso() });
+        }
+        lastConversations = applyStableInboxOrder([row].concat(rest));
         return true;
     }
 

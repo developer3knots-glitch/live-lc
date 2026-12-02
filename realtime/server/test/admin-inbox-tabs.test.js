@@ -140,13 +140,13 @@ test('same visitor: closed row folds into their live chat', () => {
   assert.deepEqual(Array.from(ctx.collapseInboxConversations([old, live]), (c) => c.id), [21]);
 });
 
-test('newcomer chats prepend above existing stable rows', () => {
+test('newest started_at always sorts to the top', () => {
   const ctx = load({ inboxStableIds: [2, 1] });
   const existing = [
     { id: 1, status: 'waiting', started_at: '2026-12-01T10:00:00Z' },
     { id: 2, status: 'active', agent_id: 3, started_at: '2026-12-01T11:00:00Z' },
   ];
   const newer = { id: 99, status: 'waiting', started_at: '2026-12-02T12:00:00Z' };
-  const out = Array.from(ctx.applyStableInboxOrder([newer].concat(existing)), (c) => c.id);
+  const out = Array.from(ctx.applyStableInboxOrder(existing.concat([newer])), (c) => c.id);
   assert.deepEqual(out, [99, 2, 1]);
 });

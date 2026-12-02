@@ -20,8 +20,8 @@
             isTransferredToMe(c) ? '1' : '0',
             c.ip_blocked ? '1' : '0',
             c.is_supervising ? '1' : '0',
-            // Normalized so ISO vs MySQL strings don't thrash the list
-            activityStamp(c.last_message_at),
+            // Start time only — last message must not reshuffle / retint the row clock.
+            activityStamp(c.started_at || c.created_at),
             // Closed rows move between "Still on site" and "Left website" — only that flip repaints.
             c.status === 'closed' ? (closedRowStillBrowsing(c) ? 'b' : 'l') : ''
         ].join('\u001f');

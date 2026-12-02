@@ -144,7 +144,7 @@
                         rawList.push(row);
                     }
                 });
-                // Dedupe + keep sticky positions (no bump-to-top on new messages)
+                // Dedupe + newest started_at first (messages do not reshuffle)
                 lastConversations = collapseInboxConversations(rawList);
                 lastConversations = mergeFresherVisitorPresence(lastConversations, previousRows);
                 // Open chat is being viewed — never keep unread/"N new" on that row
