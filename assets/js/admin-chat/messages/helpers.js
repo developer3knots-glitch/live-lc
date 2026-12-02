@@ -82,6 +82,8 @@
     }
 
     var pendingReceiptsById = {};
+    /** cid → receipts[] stashed while that chat is not selected (WS still fires). */
+    var receiptsByCid = {};
     var lastAgentReceipts = null;
     var maxKnownReadAgentMsgId = 0;
     var maxKnownDeliveredAgentMsgId = 0;

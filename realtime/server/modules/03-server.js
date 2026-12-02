@@ -98,9 +98,65 @@ function publishOptimisticAgentReceipts(claims, data) {
   } catch (ePub) { /* ignore */ }
 }
 
+/** cid → last persist ms — mark_messages_delivered covers the whole thread, so coalesce. */
+const deliveredPersistAt = new Map();
+
+/**
+ * Persist Delivered (not Seen) via visitor-ack so reload matches desk ticks.
+ * viewing=0 → gray double only; Tab/away must never invent blue Seen here.
+ */
+function persistAgentDeliveredHttp(cid, uid, chatToken) {
+  if (!VISITOR_ACK_URL) return;
+  cid = parseInt(cid, 10) || 0;
+  uid = String(uid || '').trim();
+  if (cid < 1 || !uid) return;
+  const now = Date.now();
+  const prev = deliveredPersistAt.get(cid) || 0;
+  if (now - prev < 250) return;
+  deliveredPersistAt.set(cid, now);
+  if (deliveredPersistAt.size > 5000) {
+    deliveredPersistAt.forEach(function (at, key) {
+      if (now - at > 60000) deliveredPersistAt.delete(key);
+    });
+  }
+  const body = JSON.stringify({
+    conversation_id: cid,
+    visitor_uid: uid,
+    chat_token: String(chatToken || ''),
+    viewing: '0',
+  });
+  try {
+    const u = new URL(VISITOR_ACK_URL);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      protocol: u.protocol,
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + (u.search || ''),
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+        ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
+      },
+      agent: phpAgentFor(u),
+      timeout: 2500,
+    }, function (res) {
+      res.resume();
+    });
+    req.on('error', function () { /* ignore */ });
+    req.on('timeout', function () {
+      try { req.destroy(); } catch (eT) { /* ignore */ }
+    });
+    req.write(body);
+    req.end();
+  } catch (ePersist) { /* ignore */ }
+}
+
 /**
  * Socket write reached the visitor → upgrade agent desk ticks to Delivered
  * without waiting for widget paint ack (that path was leaving single ticks stuck).
+ * Also persist delivered_at — optimistic WS alone made reload fall back to single tick.
  */
 function emitDeliveredReceiptAfterVisitorWire(data) {
   if (!data || typeof data !== 'object') return;
@@ -114,14 +170,19 @@ function emitDeliveredReceiptAfterVisitorWire(data) {
   const mid = parseInt(data.message_id || (msgObj && msgObj.id) || 0, 10) || 0;
   const cid = parseInt(data.conversation_id || 0, 10) || 0;
   if (mid < 1 || cid < 1) return;
+  const agentId = parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0;
   try {
     publishOptimisticAgentReceipts(null, {
       conversation_id: cid,
       message_id: mid,
-      agent_id: parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0,
+      agent_id: agentId,
       viewing: 0,
     });
   } catch (eEmit) { /* ignore */ }
+  const uid = String(data.visitor_uid || '').trim();
+  if (uid) {
+    try { persistAgentDeliveredHttp(cid, uid, data.chat_token || ''); } catch (ePers) { /* ignore */ }
+  }
 }
 
 /** Bridge visitor receipt ack → PHP (marks delivered/read + publishes message.receipts). */

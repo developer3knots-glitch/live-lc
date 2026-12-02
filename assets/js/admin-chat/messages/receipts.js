@@ -1,6 +1,28 @@
 /**
  * admin-chat/22-receipts.js — Receipts / read ticks
  */
+    function mergeReceiptLists(prev, next) {
+        var map = {};
+        (prev || []).concat(next || []).forEach(function (r) {
+            var id = parseInt(r && r.id, 10) || 0;
+            if (id < 1) return;
+            var cur = map[id];
+            if (!cur || receiptRank(receiptStatusOf(r)) >= receiptRank(receiptStatusOf(cur))) {
+                map[id] = r;
+            }
+        });
+        return Object.keys(map).map(function (k) { return map[k]; });
+    }
+
+    function applyStashedReceiptsForCid(cid) {
+        cid = parseInt(cid, 10) || 0;
+        if (cid < 1) return;
+        var stashed = receiptsByCid[cid];
+        if (stashed && stashed.length) {
+            applyReceipts(stashed);
+        }
+    }
+
     function cascadeAgentTicksFromHighWater() {
         if (!messagesEl) return;
         messagesEl.querySelectorAll('.lc-msg.agent').forEach(function (msgEl) {

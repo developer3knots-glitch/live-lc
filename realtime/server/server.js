@@ -581,8 +581,8 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
   const closePayload = isVisitorLifecyclePayload(event, data);
   let n = 0;
   let reached = false;
-  // Close must reach even "stale" live sockets (no recent presence pulse).
-  socketsForVisitorUid(uid, { allowStale: closePayload }).forEach(function (client) {
+  // Close + agent messages must reach open-but-quiet (Tab/away) sockets.
+  socketsForVisitorUid(uid, { allowStale: closePayload || event === 'message.new' }).forEach(function (client) {
     // Skip sockets that already received this frame via channel fanout
     if (skipClients && skipClients.has(client)) {
       reached = true;
@@ -716,9 +716,65 @@ function publishOptimisticAgentReceipts(claims, data) {
   } catch (ePub) { /* ignore */ }
 }
 
+/** cid → last persist ms — mark_messages_delivered covers the whole thread, so coalesce. */
+const deliveredPersistAt = new Map();
+
+/**
+ * Persist Delivered (not Seen) via visitor-ack so reload matches desk ticks.
+ * viewing=0 → gray double only; Tab/away must never invent blue Seen here.
+ */
+function persistAgentDeliveredHttp(cid, uid, chatToken) {
+  if (!VISITOR_ACK_URL) return;
+  cid = parseInt(cid, 10) || 0;
+  uid = String(uid || '').trim();
+  if (cid < 1 || !uid) return;
+  const now = Date.now();
+  const prev = deliveredPersistAt.get(cid) || 0;
+  if (now - prev < 250) return;
+  deliveredPersistAt.set(cid, now);
+  if (deliveredPersistAt.size > 5000) {
+    deliveredPersistAt.forEach(function (at, key) {
+      if (now - at > 60000) deliveredPersistAt.delete(key);
+    });
+  }
+  const body = JSON.stringify({
+    conversation_id: cid,
+    visitor_uid: uid,
+    chat_token: String(chatToken || ''),
+    viewing: '0',
+  });
+  try {
+    const u = new URL(VISITOR_ACK_URL);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      protocol: u.protocol,
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + (u.search || ''),
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+        ...(VISITOR_ACK_HOST ? { Host: VISITOR_ACK_HOST } : {}),
+      },
+      agent: phpAgentFor(u),
+      timeout: 2500,
+    }, function (res) {
+      res.resume();
+    });
+    req.on('error', function () { /* ignore */ });
+    req.on('timeout', function () {
+      try { req.destroy(); } catch (eT) { /* ignore */ }
+    });
+    req.write(body);
+    req.end();
+  } catch (ePersist) { /* ignore */ }
+}
+
 /**
  * Socket write reached the visitor → upgrade agent desk ticks to Delivered
  * without waiting for widget paint ack (that path was leaving single ticks stuck).
+ * Also persist delivered_at — optimistic WS alone made reload fall back to single tick.
  */
 function emitDeliveredReceiptAfterVisitorWire(data) {
   if (!data || typeof data !== 'object') return;
@@ -732,14 +788,19 @@ function emitDeliveredReceiptAfterVisitorWire(data) {
   const mid = parseInt(data.message_id || (msgObj && msgObj.id) || 0, 10) || 0;
   const cid = parseInt(data.conversation_id || 0, 10) || 0;
   if (mid < 1 || cid < 1) return;
+  const agentId = parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0;
   try {
     publishOptimisticAgentReceipts(null, {
       conversation_id: cid,
       message_id: mid,
-      agent_id: parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0,
+      agent_id: agentId,
       viewing: 0,
     });
   } catch (eEmit) { /* ignore */ }
+  const uid = String(data.visitor_uid || '').trim();
+  if (uid) {
+    try { persistAgentDeliveredHttp(cid, uid, data.chat_token || ''); } catch (ePers) { /* ignore */ }
+  }
 }
 
 /** Bridge visitor receipt ack → PHP (marks delivered/read + publishes message.receipts). */
@@ -1079,7 +1140,7 @@ function flushVisitorPending(uid) {
   if (!uid) return 0;
   const list = visitorPending.get(uid) || [];
   if (!list.length) return 0;
-  const targets = socketsForVisitorUid(uid);
+  const targets = socketsForVisitorUid(uid, { allowStale: true });
   if (!targets.length) return 0;
   let n = 0;
   const remain = [];
@@ -1092,7 +1153,18 @@ function flushVisitorPending(uid) {
         n += 1;
       } catch (e) { /* ignore */ }
     });
-    if (!sent) remain.push(raw);
+    if (!sent) {
+      remain.push(raw);
+      return;
+    }
+    // Pending agent messages that finally land → Delivered ticks + DB persist.
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && parsed.event === 'message.new' && parsed.data) {
+        const data = Object.assign({}, parsed.data, { visitor_uid: uid });
+        emitDeliveredReceiptAfterVisitorWire(data);
+      }
+    } catch (eFlushTick) { /* ignore */ }
   });
   if (remain.length) visitorPending.set(uid, remain);
   else visitorPending.delete(uid);
@@ -1470,12 +1542,10 @@ function publishMany(channels, event, data) {
       const role = String((client._lcClaims && client._lcClaims.role) || '');
       // Presence is staff-facing — never echo back onto the visitor socket.
       if (event === 'visitor.presence' && role === 'visitor') return;
-      // Stale visitor ghosts: skip normal message.new. Close frames always land —
-      // freshness skip was why "Chat closed by agent" only appeared after reload.
-      if (event === 'message.new' && role === 'visitor'
-        && !isVisitorLifecyclePayload(event, data) && !isVisitorSocketFresh(client)) {
-        return;
-      }
+      // Close / lifecycle always land. message.new also goes to open-but-quiet
+      // sockets (Tab/away often stops app frames while the pipe is still up) —
+      // freshness skip left those visitors on single ticks despite a live WS.
+      // Heartbeat still terminates true ghosts.
       seenClients.add(client);
       try {
         client.send(payload);

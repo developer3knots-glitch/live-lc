@@ -266,7 +266,7 @@ function flushVisitorPending(uid) {
   if (!uid) return 0;
   const list = visitorPending.get(uid) || [];
   if (!list.length) return 0;
-  const targets = socketsForVisitorUid(uid);
+  const targets = socketsForVisitorUid(uid, { allowStale: true });
   if (!targets.length) return 0;
   let n = 0;
   const remain = [];
@@ -279,7 +279,18 @@ function flushVisitorPending(uid) {
         n += 1;
       } catch (e) { /* ignore */ }
     });
-    if (!sent) remain.push(raw);
+    if (!sent) {
+      remain.push(raw);
+      return;
+    }
+    // Pending agent messages that finally land → Delivered ticks + DB persist.
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && parsed.event === 'message.new' && parsed.data) {
+        const data = Object.assign({}, parsed.data, { visitor_uid: uid });
+        emitDeliveredReceiptAfterVisitorWire(data);
+      }
+    } catch (eFlushTick) { /* ignore */ }
   });
   if (remain.length) visitorPending.set(uid, remain);
   else visitorPending.delete(uid);

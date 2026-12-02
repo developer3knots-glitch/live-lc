@@ -17,12 +17,15 @@
         });
         realtimeClient.on('message.receipts', function (payload) {
             var cid = parseInt(payload && payload.conversation_id, 10) || 0;
-            if (!selectedId || cid !== selectedId) return;
+            if (cid < 1) return;
             if (payload && payload.for && payload.for !== 'agent') return;
-            if (payload && payload.receipts && payload.receipts.length) {
-                lastAgentReceipts = payload.receipts;
-                applyReceipts(payload.receipts);
-            }
+            var list = (payload && payload.receipts) || [];
+            if (!list.length) return;
+            // Always stash — open/reload must not lose delivered that landed while unfocused.
+            receiptsByCid[cid] = mergeReceiptLists(receiptsByCid[cid], list);
+            if (!selectedId || cid !== selectedId) return;
+            lastAgentReceipts = list;
+            applyReceipts(list);
         });
         realtimeClient.on('conversation.note', handleStaffNotePayload);
         realtimeClient.on('staff.note', handleStaffNotePayload);

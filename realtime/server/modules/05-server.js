@@ -118,12 +118,10 @@ function publishMany(channels, event, data) {
       const role = String((client._lcClaims && client._lcClaims.role) || '');
       // Presence is staff-facing — never echo back onto the visitor socket.
       if (event === 'visitor.presence' && role === 'visitor') return;
-      // Stale visitor ghosts: skip normal message.new. Close frames always land —
-      // freshness skip was why "Chat closed by agent" only appeared after reload.
-      if (event === 'message.new' && role === 'visitor'
-        && !isVisitorLifecyclePayload(event, data) && !isVisitorSocketFresh(client)) {
-        return;
-      }
+      // Close / lifecycle always land. message.new also goes to open-but-quiet
+      // sockets (Tab/away often stops app frames while the pipe is still up) —
+      // freshness skip left those visitors on single ticks despite a live WS.
+      // Heartbeat still terminates true ghosts.
       seenClients.add(client);
       try {
         client.send(payload);

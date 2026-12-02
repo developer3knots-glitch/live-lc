@@ -173,6 +173,9 @@
             if (openSendBtn) openSendBtn.disabled = true;
         }
         pollMessages();
+        if (typeof applyStashedReceiptsForCid === 'function') {
+            applyStashedReceiptsForCid(id);
+        }
         scheduleReceiptSyncBursts();
         updateHeaderAvatar(visitorNameEl.textContent);
         document.querySelectorAll('.lc-chat-item').forEach(function (el) {

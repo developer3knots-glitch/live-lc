@@ -187,8 +187,8 @@ function deliverToVisitorUid(uid, event, data, skipClients) {
   const closePayload = isVisitorLifecyclePayload(event, data);
   let n = 0;
   let reached = false;
-  // Close must reach even "stale" live sockets (no recent presence pulse).
-  socketsForVisitorUid(uid, { allowStale: closePayload }).forEach(function (client) {
+  // Close + agent messages must reach open-but-quiet (Tab/away) sockets.
+  socketsForVisitorUid(uid, { allowStale: closePayload || event === 'message.new' }).forEach(function (client) {
     // Skip sockets that already received this frame via channel fanout
     if (skipClients && skipClients.has(client)) {
       reached = true;

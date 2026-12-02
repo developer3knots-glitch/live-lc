@@ -77,6 +77,9 @@
                     // (supervisor then never sees attending-agent replies via poll).
                     lastMsgId = maxPaintedMessageId() || lastMsgId;
                     if (data.receipts) applyReceipts(data.receipts);
+                    if (typeof applyStashedReceiptsForCid === 'function') {
+                        applyStashedReceiptsForCid(selectedId);
+                    }
                     if (data.reactions) applyReactionSnapshot(data.reactions);
                     if (window.LCTime) window.LCTime.scan(messagesEl);
                     // Land on current chat (bottom), not with scrollIntoView (causes page jump)
@@ -141,6 +144,9 @@
                         appendInlineNote(n);
                     });
                     if (data.receipts) applyReceipts(data.receipts);
+                    if (typeof applyStashedReceiptsForCid === 'function') {
+                        applyStashedReceiptsForCid(selectedId);
+                    }
                     if (data.reactions) applyReactionSnapshot(data.reactions);
                     if (window.LCTime) window.LCTime.scan(messagesEl);
                     // Only stick to bottom for new messages when agent is already near bottom
