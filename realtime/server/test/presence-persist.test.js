@@ -33,8 +33,8 @@ test('a burst of status frames is written once, with the newest status', async f
   const claims = srv.visitorClaims(cid);
   const v = await srv.connect(claims);
   try {
-    srv.sendPresence(v, cid, 'active');
     srv.sendPresence(v, cid, 'minimized');
+    srv.sendPresence(v, cid, 'active');
     srv.sendPresence(v, cid, 'away', { widget_open: false });
     await waitFor(function () { return persistPosts(claims.visitor_uid).length > 0; }, 3000, 'persist post');
     await sleep(PERSIST_MS * 3);
@@ -43,6 +43,7 @@ test('a burst of status frames is written once, with the newest status', async f
     assert.equal(posts[0].status, 'away');
     assert.equal(posts[0].page_visible, 0);
     assert.equal(posts[0].chat_open, 0);
+    assert.ok(!posts[0].log_minimize);
     assert.equal(posts[0].conversation_id, cid);
     assert.ok(posts[0].presence_ts > 0);
   } finally {
@@ -63,6 +64,31 @@ test('the same status again is not rewritten; a change is', async function () {
     srv.sendPresence(v, cid, 'minimized');
     await waitFor(function () { return persistPosts(claims.visitor_uid).length === 2; }, 3000, 'second persist');
     assert.equal(persistPosts(claims.visitor_uid)[1].status, 'minimized');
+  } finally {
+    closeAll([v]);
+  }
+});
+
+test('Active → Minimized is sent at once with log_minimize; Tab → Minimized and repeats are not', async function () {
+  const cid = ++cidSeq;
+  const claims = srv.visitorClaims(cid);
+  const v = await srv.connect(claims);
+  const logs = function () { return persistPosts(claims.visitor_uid).filter(function (p) { return p.log_minimize === 1; }); };
+  try {
+    srv.sendPresence(v, cid, 'active');
+    srv.sendPresence(v, cid, 'minimized');
+    // Faster than the debounce: the minimize line is a transcript event.
+    await waitFor(function () { return logs().length === 1; }, PERSIST_MS - 50, 'immediate minimize log');
+    assert.equal(logs()[0].from_status, 'active');
+    assert.equal(logs()[0].conversation_id, cid);
+    srv.sendPresence(v, cid, 'minimized');
+    srv.sendPresence(v, cid, 'away', { widget_open: false });
+    srv.sendPresence(v, cid, 'minimized');
+    await sleep(PERSIST_MS * 3);
+    assert.equal(logs().length, 1, 'repeat and Tab → Minimized must not log');
+    srv.sendPresence(v, cid, 'active');
+    srv.sendPresence(v, cid, 'minimized');
+    await waitFor(function () { return logs().length === 2; }, 3000, 'second minimize log');
   } finally {
     closeAll([v]);
   }

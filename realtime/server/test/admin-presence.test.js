@@ -250,6 +250,24 @@ for (const skew of [0, 5 * MIN, -5 * MIN]) {
     assertBoth(desk, cid, 'minimized', 'after gate');
   });
 
+  test('admin clock ' + (skew / MIN) + ' min: live minimize line only for Active → Minimized (matches the saved one)', function () {
+    const desk = makeDesk({ adminSkew: skew });
+    const cid = 705;
+    const t = Date.now();
+    const lines = [];
+    vm.runInContext('appendPresenceSystemMessage = function (p, from) { __lines.push(from + ">" + p.status); };', Object.assign(desk.ctx, { __lines: lines }));
+    desk.loadList([row(cid, active(t))]);
+    desk.open(cid);
+    desk.ws(cid, active(t + 1));
+    desk.ws(cid, minimized(t + 2));
+    desk.ws(cid, away(t + 3));
+    desk.ws(cid, minimized(t + 4));
+    desk.ws(cid, minimized(t + 5));
+    desk.ws(cid, active(t + 6));
+    desk.ws(cid, minimized(t + 7));
+    assert.deepEqual(lines, ['active>minimized', 'active>minimized']);
+  });
+
   test('admin clock ' + (skew / MIN) + ' min: a fresh visitor message still clears Left', function () {
     const desk = makeDesk({ adminSkew: skew });
     const cid = 702;

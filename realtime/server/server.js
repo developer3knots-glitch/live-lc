@@ -1174,11 +1174,25 @@ function presencePersistKey(presence) {
   return String(presence.status || '') + ':' + (presence.widget_open ? 1 : 0) + ':' + (presence.page_visible ? 1 : 0);
 }
 
+function postPresencePersist(uid, cid, presence, extra) {
+  postVisitorPresenceHttp(Object.assign({
+    visitor_uid: uid,
+    conversation_id: cid,
+    chat_open: presence.widget_open ? 1 : 0,
+    page_visible: presence.page_visible ? 1 : 0,
+    status: String(presence.status || ''),
+    presence_ts: presence.presence_ts || visitorClockNow(uid, 0),
+    event: 'presence',
+    persist_only: 1,
+  }, extra || {}));
+}
+
 function schedulePresencePersist(uid, cid, presence) {
   uid = String(uid || '');
   if (!uid || !VISITOR_PRESENCE_URL || !presence) return;
   const status = String(presence.status || '').toLowerCase();
   if (!status) return;
+  cid = parseInt(cid, 10) || 0;
   let rec = presencePersistByUid.get(uid);
   if (status === 'left') {
     // Next status after Left must be written even if it matches the one before.
@@ -1190,10 +1204,22 @@ function schedulePresencePersist(uid, cid, presence) {
   }
   if (!rec) {
     if (presencePersistByUid.size >= 20000) prunePresencePersist();
-    rec = { timer: null, pending: null, lastKey: '' };
+    rec = { timer: null, pending: null, lastKey: '', lastStatus: '' };
     presencePersistByUid.set(uid, rec);
   }
-  rec.pending = { cid: parseInt(cid, 10) || 0, presence: presence };
+  const prevStatus = rec.lastStatus;
+  rec.lastStatus = status;
+  // Active → Minimized is a transcript event (agent-only line), not just a flag:
+  // write it now so a quick minimize + reopen is not folded away by the debounce.
+  if (status === 'minimized' && prevStatus === 'active' && cid > 0) {
+    if (rec.timer) clearTimeout(rec.timer);
+    rec.timer = null;
+    rec.pending = null;
+    rec.lastKey = presencePersistKey(presence);
+    postPresencePersist(uid, cid, presence, { from_status: 'active', log_minimize: 1 });
+    return;
+  }
+  rec.pending = { cid: cid, presence: presence };
   if (rec.timer) return;
   rec.timer = setTimeout(function () {
     rec.timer = null;
@@ -1203,16 +1229,7 @@ function schedulePresencePersist(uid, cid, presence) {
     const key = presencePersistKey(job.presence);
     if (key === rec.lastKey) return;
     rec.lastKey = key;
-    postVisitorPresenceHttp({
-      visitor_uid: uid,
-      conversation_id: job.cid,
-      chat_open: job.presence.widget_open ? 1 : 0,
-      page_visible: job.presence.page_visible ? 1 : 0,
-      status: String(job.presence.status || ''),
-      presence_ts: job.presence.presence_ts || visitorClockNow(uid, 0),
-      event: 'presence',
-      persist_only: 1,
-    });
+    postPresencePersist(uid, job.cid, job.presence);
   }, PRESENCE_PERSIST_MS);
   if (rec.timer.unref) rec.timer.unref();
 }

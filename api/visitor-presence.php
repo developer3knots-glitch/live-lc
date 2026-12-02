@@ -119,6 +119,27 @@ try {
         $presenceTs *= 1000;
     }
 
+    // Node saw Active → Minimized: keep it in the transcript (agents/supervisors only —
+    // lc_message_hidden_from_visitor filters it out of the widget).
+    // Not lc_add_system_message: it bumps last_message_at, which the inactivity
+    // auto-close reads — minimizing must not keep an idle chat open.
+    if ($persistOnly && !empty($input['log_minimize']) && $conversationId > 0
+        && (string) ($row['status'] ?? '') !== 'closed'
+        && function_exists('lc_presence_chat_line')) {
+        $minimizeLine = lc_presence_chat_line('minimized', 'active');
+        if ($minimizeLine !== '' && !lc_presence_log_is_repeat($conversationId, $minimizeLine)) {
+            try {
+                $db->prepare('INSERT INTO messages (conversation_id, sender_type, message) VALUES (?, \'system\', ?)')
+                    ->execute([$conversationId, $minimizeLine]);
+                $minimizeId = (int) $db->lastInsertId();
+                if ($minimizeId > 0 && function_exists('lc_realtime_publish_message')) {
+                    lc_realtime_publish_message($conversationId, $minimizeId);
+                }
+            } catch (Throwable $e) {
+            }
+        }
+    }
+
     $clientStatusEarly = strtolower(trim((string) ($input['status'] ?? '')));
     $chatOpenEarly = $parseFlag($input['chat_open'] ?? $input['widget_open'] ?? null);
     $leftEarly = !empty($input['left_site']) && (

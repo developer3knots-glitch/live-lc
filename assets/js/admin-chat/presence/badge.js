@@ -91,7 +91,9 @@
             presence.label = 'Chat minimized';
             presence.widget_open = false;
         }
-        if (panelClosed && lastPresenceStatusKey && lastPresenceStatusKey !== 'minimized') {
+        // Same rule as the saved line (Node → visitor-presence log_minimize): only
+        // Active → Minimized, so a reload shows exactly what was shown live.
+        if (panelClosed && lastPresenceStatusKey === 'active') {
             appendPresenceSystemMessage({ status: 'minimized' }, lastPresenceStatusKey);
         }
         agentSawWidgetOpen = panelClosed ? false : !leftNow;
