@@ -33,6 +33,10 @@ try {
     if (function_exists('lc_sweep_inactive_conversations')) {
         lc_sweep_inactive_conversations(lc_agent_account_id($agent));
     }
+    // Same leave window as inbox Closed·Still-on-site (missed beacon / crash).
+    if (function_exists('lc_sweep_stale_visitor_left')) {
+        lc_sweep_stale_visitor_left(180);
+    }
     $db = lc_db();
     if (function_exists('lc_ensure_conversation_client_ip_schema')) {
         lc_ensure_conversation_client_ip_schema();

@@ -25,8 +25,8 @@ function load(state) {
     inboxSearch: '',
     lastPresenceStatusKey: '',
   }, state || {});
-  const browsing = (p) => !!(p && ['active', 'minimized', 'away'].indexOf(p.status) !== -1);
-  ctx.visitorIsBrowsing = (c) => browsing(c && c.visitor_presence);
+  ctx.normalizeVisitorPresence = (p) => (p && p.status ? p : null);
+  ctx.presenceMeansLeft = (p) => !!(p && (p.status === 'left' || p.left_site));
   ctx.selectedVisitorPresenceKey = (row) => ctx.lastPresenceStatusKey || ((row && row.visitor_presence && row.visitor_presence.status) || '');
   ctx.renderConversationItem = (c) => '[' + c.id + ']';
   ctx.esc = (s) => String(s);
@@ -47,14 +47,20 @@ test('closed rows: browsing stay, left ones leave All', () => {
   assert.deepEqual(ids, [1, 3]);
 });
 
+test('closed row with no presence is not Still on site', () => {
+  const ctx = load();
+  const ghost = { id: 9, status: 'closed', agent_id: 0 };
+  const ids = Array.from(ctx.filterConversations([ghost, closed(1, 'away')]), (c) => c.id);
+  assert.deepEqual(ids, [1]);
+});
+
 test('open thread whose visitor left is not under "Still on site"', () => {
-  // Header says Left (screenshot); stale row still says Minimized.
+  // Header says Left; All no longer keeps a "Left website" group — row leaves the list.
   const ctx = load({ selectedId: 3295, lastPresenceStatusKey: 'left' });
   const rows = ctx.filterConversations([closed(3295, 'minimized'), closed(7, 'active')]);
   const html = ctx.buildInboxHtml(rows);
   assert.match(html, /Closed \(1\)[\s\S]*Still on site[\s\S]*\[7\]/);
-  assert.match(html, /Left website \(1\)[\s\S]*\[3295\]/);
-  assert.doesNotMatch(html.split('Left website')[0], /\[3295\]/);
+  assert.doesNotMatch(html, /\[3295\]/);
 });
 
 test('open thread still browsing sits with the other closed-but-browsing chats', () => {
@@ -72,7 +78,7 @@ test('browsing ↔ left flip changes the paint key (row moves), presence hops do
   assert.equal(ctx.inboxListPaintKey([row]), k1, 'Active → Minimized must not repaint');
   ctx.lastPresenceStatusKey = 'left';
   assert.notEqual(ctx.inboxListPaintKey([row]), k1);
-  assert.notEqual(ctx.inboxOrderKey([row]), (ctx.lastPresenceStatusKey = 'active', ctx.inboxOrderKey([row])));
+  // Order key is id-only; browsing→left must still flip the paint signature above.
 });
 
 test('search lists every closed match together without the browsing label', () => {

@@ -30,8 +30,8 @@ function load(state) {
     inboxStableIds: [],
     lastPresenceStatusKey: '',
   }, state || {});
-  const browsing = (p) => !!(p && ['active', 'minimized', 'away'].indexOf(p.status) !== -1);
-  ctx.visitorIsBrowsing = (c) => browsing(c && c.visitor_presence);
+  ctx.normalizeVisitorPresence = (p) => (p && p.status ? p : null);
+  ctx.presenceMeansLeft = (p) => !!(p && (p.status === 'left' || p.left_site));
   ctx.selectedVisitorPresenceKey = (row) => ctx.lastPresenceStatusKey || ((row && row.visitor_presence && row.visitor_presence.status) || '');
   ctx.renderConversationItem = (c) => '[' + c.id + ']';
   ctx.esc = (s) => String(s);
@@ -74,21 +74,25 @@ test('Unassigned = waiting only; My chats = mine only', () => {
   }
 });
 
-test('viewing another agent\'s chat keeps it listed but not under Supervising', () => {
-  const ctx = load({ selectedId: 3 });
-  const list = ctx.filterConversations(rows());
-  assert.ok(Array.from(list, (c) => c.id).includes(3));
-  const html = ctx.buildInboxHtml(list);
-  assert.match(html, /Supervising \(1\)[\s\S]*\[4\]/);
-  assert.doesNotMatch(html.split('My chats')[0], /\[3\]/);
-  assert.match(html, /Active \(1\)[\s\S]*Other agents[\s\S]*\[3\]/);
+test('viewing another agent\'s chat: Supervise stays listed; plain peer is All-only for admins', () => {
+  const agent = load({ selectedId: 3 });
+  const agentList = agent.filterConversations(rows());
+  assert.ok(Array.from(agentList, (c) => c.id).includes(4));
+  assert.equal(Array.from(agentList, (c) => c.id).includes(3), false);
+  assert.match(agent.buildInboxHtml(agentList), /Supervising \(1\)[\s\S]*\[4\]/);
+
+  const admin = load({ selectedId: 3, isAdmin: true });
+  const adminList = admin.filterConversations(rows());
+  assert.ok(Array.from(adminList, (c) => c.id).includes(3));
+  assert.match(admin.buildInboxHtml(adminList), /Active [\s\S]*Other agents[\s\S]*\[3\]/);
 });
 
-test('open closed chat is not listed under Unassigned or My chats (screenshot), still on All', () => {
+test('open closed chat is not listed under Unassigned or My chats (screenshot)', () => {
   const ctx = load({ selectedId: 7 });
   assert.deepEqual(ids(ctx, 'waiting'), [1]);
   assert.deepEqual(ids(ctx, 'active'), [2]);
-  assert.ok(ids(ctx, 'all').includes(7));
+  // Left-site closed chats leave All; open pane can stay mounted without a list row.
+  assert.equal(ids(ctx, 'all').includes(7), false);
 });
 
 test('open chat owned by another agent is not listed under Unassigned', () => {

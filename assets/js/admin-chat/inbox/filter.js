@@ -31,7 +31,7 @@
         return assignedId > 0 && !!c.is_supervising;
     }
 
-    /** True while visitor is Active / Minimized / Tab. Unknown presence keeps the row. */
+    /** True while visitor is Active / Minimized / Tab. Closed + unknown presence ≠ browsing. */
     function inboxVisitorStillBrowsing(c) {
         if (!c) return false;
         var id = parseInt(c.id, 10) || 0;
@@ -41,7 +41,8 @@
                 || lastPresenceStatusKey === 'away';
         }
         var presence = normalizeVisitorPresence(c.visitor_presence);
-        if (!presence) return true;
+        // Live rows keep their seat during the presence gate; closed ghosts must not.
+        if (!presence) return String(c.status || '') !== 'closed';
         return !presenceMeansLeft(presence);
     }
 

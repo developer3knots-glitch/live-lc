@@ -104,9 +104,9 @@ function lc_agent_inbox_sql(array $agent, string $tab, string $alias = 'c'): arr
             ];
         }
 
-        // Closed stays on All while visitor is still on-site (browsing / tab / minimized).
-        // left_site_at alone is not enough — last_seen after leave clears engagement Left.
-        $closedBrowsing = "({$a}.status = 'closed' AND v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE)"
+        // Closed stays on All only while Traffic would still count them on-site.
+        // 30 minutes was keeping ghost "Still on site" rows long after Traffic dropped them (120s).
+        $closedBrowsing = "({$a}.status = 'closed' AND v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 SECOND)"
             . " AND (v.left_site_at IS NULL OR v.last_seen > v.left_site_at))";
 
         if ($isAdmin) {
@@ -148,7 +148,7 @@ function lc_agent_inbox_sql(array $agent, string $tab, string $alias = 'c'): arr
         ];
     }
 
-    $closedBrowsing = "({$a}.status = 'closed' AND v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE)"
+    $closedBrowsing = "({$a}.status = 'closed' AND v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 SECOND)"
         . " AND (v.left_site_at IS NULL OR v.last_seen > v.left_site_at))";
 
     if ($isAdmin) {

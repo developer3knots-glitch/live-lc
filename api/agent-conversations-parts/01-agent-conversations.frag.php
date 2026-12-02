@@ -27,6 +27,10 @@ try {
     if (function_exists('lc_ensure_visitor_presence_schema')) {
         lc_ensure_visitor_presence_schema();
     }
+    // Ghost closed·still-on-site rows: no leave beacon but last_seen went cold.
+    if (function_exists('lc_sweep_stale_visitor_left')) {
+        lc_sweep_stale_visitor_left(180);
+    }
     if (function_exists('lc_merge_same_ip_conversations')) {
         try {
             lc_merge_same_ip_conversations();

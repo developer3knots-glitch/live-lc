@@ -121,6 +121,64 @@ function lc_note_visitor_presence_ts(int $visitorId, int $clientTs): void
     }
 }
 
+/**
+ * Visitors who stopped pinging never send Left (crash / killed tab / missed beacon).
+ * Mark them left so Traffic + Closed·Still-on-site share the same ~2–3 min window.
+ */
+function lc_sweep_stale_visitor_left(int $staleSec = 180, int $limit = 100): int
+{
+    $staleSec = max(60, min(600, $staleSec));
+    $limit = max(1, min(500, $limit));
+    if (!function_exists('lc_ensure_visitor_presence_schema')) {
+        return 0;
+    }
+    lc_ensure_visitor_presence_schema();
+    try {
+        $db = lc_db();
+        $stmt = $db->prepare("
+            SELECT id FROM visitors
+            WHERE left_site_at IS NULL
+              AND (
+                  last_seen IS NULL
+                  OR last_seen < DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$staleSec} SECOND)
+              )
+            ORDER BY id ASC
+            LIMIT {$limit}
+        ");
+        $stmt->execute();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        return 0;
+    }
+    $marked = 0;
+    foreach ($rows as $row) {
+        $visitorId = (int) ($row['id'] ?? 0);
+        if ($visitorId < 1) {
+            continue;
+        }
+        if (!lc_mark_visitor_left_site($visitorId, 0, 'socket_gone')) {
+            continue;
+        }
+        $marked++;
+        $presence = [
+            'status' => 'left',
+            'label' => 'Left website',
+            'widget_open' => false,
+            'page_visible' => false,
+            'window_focused' => false,
+            'left_site' => true,
+            'presence_ts' => function_exists('lc_presence_now_ms') ? lc_presence_now_ms() : (int) floor(microtime(true) * 1000),
+        ];
+        if (function_exists('lc_realtime_publish_visitor_presence')) {
+            lc_realtime_publish_visitor_presence($visitorId, $presence, null);
+        }
+        if (function_exists('lc_realtime_publish_traffic_presence')) {
+            lc_realtime_publish_traffic_presence($visitorId, true, 0);
+        }
+    }
+    return $marked;
+}
+
 function lc_visitor_pulse_is_stale_after_leave(int $visitorId, int $clientTs): bool
 {
     if ($visitorId < 1) {
