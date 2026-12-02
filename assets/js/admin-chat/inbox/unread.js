@@ -24,9 +24,13 @@
         var mid = parseInt(msg.id, 10) || parseInt(msg.message_id, 10) || 0;
         // inbox.changed often mirrors message.new — preview/time only unless countUnread:true
         var countUnread = opts.countUnread !== false;
+        // Presence lines (e.g. minimize) are transcript-only: the API preview skips system
+        // messages, so the row's preview/time must not change either.
+        var presenceLine = sender === 'system' && isPresenceLogText(text);
         lastConversations = (lastConversations || []).map(function (row) {
             if ((parseInt(row.id, 10) || 0) !== id) return row;
             found = true;
+            if (presenceLine) return row;
             var next = Object.assign({}, row);
             if (text) {
                 next.last_message = text.slice(0, 200);
