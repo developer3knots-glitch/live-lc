@@ -10,11 +10,22 @@
         if (status !== 'active') return false;
         var aid = parseInt(payload.agent_id, 10) || 0;
         if (aid < 1) return false;
+        // Never revive a closed row from a stale active frame.
+        if (conversationRowStatus(cid) === 'closed'
+            && !payload.reopened_by && !payload.resumed && !payload.force_reopen
+            && !payload.transferred && !payload.taken_over) {
+            return false;
+        }
 
         var patch = {
             id: cid,
             status: 'active',
-            agent_id: aid
+            agent_id: aid,
+            reopened_by: payload.reopened_by || undefined,
+            resumed: payload.resumed || undefined,
+            force_reopen: payload.force_reopen || undefined,
+            transferred: payload.transferred || undefined,
+            taken_over: payload.taken_over || undefined
         };
         if (payload.agent_name) patch.agent_name = payload.agent_name;
         if (payload.agent && payload.agent.name) patch.agent_name = payload.agent.name;

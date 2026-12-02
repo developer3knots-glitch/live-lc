@@ -157,8 +157,9 @@
             }
         }
         if (!changed) return;
-        if (conversationRowStatus(conversationId) === 'closed') {
-            // Browsing ↔ Left moves the row between sections; the paint key makes this a no-op otherwise.
+        // Closed browsing↔left, and active↔left, both move All-tab sections
+        // (Active must not keep LEFT SITE rows).
+        if (currentTab === 'all' || conversationRowStatus(conversationId) === 'closed') {
             paintConversationList(filterConversations(lastConversations));
         }
         var el = listEl ? listEl.querySelector('.lc-chat-item[data-id="' + conversationId + '"]') : null;

@@ -42,14 +42,17 @@
         conversations.forEach(function (c) {
             var assignedId = parseInt(c.agent_id || 0, 10);
             var cid = parseInt(c.id, 10) || 0;
-            var isMine = c.status === 'active' && assignedId === myAgentId;
+            var status = String(c.status || '');
+            var isMine = status === 'active' && assignedId === myAgentId;
             // Only true Supervise flag — selecting a row must not reshuffle sections (blink).
-            var isSupervised = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId
+            var isSupervised = status === 'active' && assignedId > 0 && assignedId !== myAgentId
                 && !!c.is_supervising;
-            if (c.status === 'waiting') {
+            if (status === 'waiting') {
                 unassigned.push(c.id);
-            } else if (c.status === 'closed') {
+            } else if (status === 'closed') {
                 closed.push(c.id + (closedRowStillBrowsing(c) ? '' : 'L'));
+            } else if (status === 'active' && inboxRowVisitorLeft(c)) {
+                closed.push(c.id + 'L');
             } else if (isMine) {
                 mine.push(c.id);
             } else if (isSupervised) {
@@ -67,6 +70,17 @@
         return 'w:' + unassigned.join(',') + '|s:' + supervised.join(',') + '|a:' + mine.join(',') + '|o:' + other.join(',') + '|c:' + closed.join(',');
     }
 
+    /** All-tab Active buckets are for live visitors only — Left Site belongs under Left website. */
+    function inboxRowVisitorLeft(c) {
+        if (!c) return false;
+        var id = parseInt(c.id, 10) || 0;
+        if (selectedId && id === (parseInt(selectedId, 10) || 0) && lastPresenceStatusKey) {
+            return lastPresenceStatusKey === 'left';
+        }
+        var presence = normalizeVisitorPresence(c.visitor_presence);
+        return !!(presence && presenceMeansLeft(presence));
+    }
+
     function buildInboxHtml(conversations) {
         var unassigned = [];
         var mine = [];
@@ -76,19 +90,25 @@
         var closedLeft = [];
         conversations.forEach(function (c) {
             var assignedId = parseInt(c.agent_id || 0, 10);
-            var isMine = c.status === 'active' && assignedId === myAgentId;
-            var isSupervised = c.status === 'active' && assignedId > 0 && assignedId !== myAgentId
+            var status = String(c.status || '');
+            var isMine = status === 'active' && assignedId === myAgentId;
+            var isSupervised = status === 'active' && assignedId > 0 && assignedId !== myAgentId
                 && !!c.is_supervising;
-            if (c.status === 'waiting') {
+            if (status === 'waiting') {
                 unassigned.push(c);
-            } else if (c.status === 'closed') {
-                // Search lists every closed match together; All splits browsing vs the open left one.
+            } else if (status === 'closed') {
+                // Search lists every closed match together; All splits browsing vs left.
                 if (inboxSearch || closedRowStillBrowsing(c)) closed.push(c);
                 else closedLeft.push(c);
+            } else if (status === 'active' && inboxRowVisitorLeft(c)) {
+                // Still assigned/open in DB, but visitor left — never keep under Active.
+                closedLeft.push(c);
             } else if (isMine) {
                 mine.push(c);
             } else if (isSupervised) {
                 supervised.push(c);
+            } else if (status === 'active') {
+                other.push(c);
             } else {
                 other.push(c);
             }
@@ -130,9 +150,9 @@
             if (closed.length && (inboxSearch || currentTab === 'all')) {
                 html += section('Closed', closed, inboxSearch ? '' : 'Still on site');
             }
-            // Only the open thread lands here (filter drops other left rows); it goes when you switch.
+            // Closed+left, or still-active but visitor left site (and the open thread).
             if (closedLeft.length && currentTab === 'all') {
-                html += section('Left website', closedLeft, 'Open now');
+                html += section('Left website', closedLeft, 'Not browsing');
             }
         }
         if (!html) {

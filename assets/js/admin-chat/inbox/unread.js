@@ -185,6 +185,13 @@
         lastConversations = (lastConversations || []).map(function (row) {
             if (parseInt(row.id, 10) !== id) return row;
             found = true;
+            var prevStatus = String(row.status || '');
+            // Closed stays closed unless this frame is an explicit reopen/claim.
+            var reopenOk = !!(c.reopened_by || c.resumed || c.force_reopen
+                || c.transferred || c.taken_over);
+            if (prevStatus === 'closed' && status === 'active' && !reopenOk) {
+                status = 'closed';
+            }
             var next = Object.assign({}, row, { status: status });
             if (c.agent_name) next.agent_name = c.agent_name;
             if (c.agent_id !== undefined && c.agent_id !== null) {

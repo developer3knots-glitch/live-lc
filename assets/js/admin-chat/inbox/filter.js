@@ -1,7 +1,7 @@
 /**
  * admin-chat/inbox/filter.js — Single source of truth for tab membership.
  *
- * All: waiting + mine + explicitly supervised + (admin) every other active
+ * All: waiting + active (Left Site rows paint under "Left website", not Active)
  *      + closed only while the visitor is still on the site.
  * My chats (active): mine only.
  * Unassigned (waiting): status waiting only — the "N incoming" badge counts the same.

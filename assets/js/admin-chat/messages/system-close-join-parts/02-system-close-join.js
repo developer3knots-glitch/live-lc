@@ -9,6 +9,8 @@
             browsing = true;
         }
         syncConversationListStatus({ id: cid, status: 'closed', agent_id: 0 });
+        // Force section paint — closed+left must leave Active immediately.
+        paintConversationList(filterConversations(lastConversations));
         if (selectedId !== cid) return;
         setText('lc-details-status', formatDetailStatus('closed'));
         if (replyInput) {
