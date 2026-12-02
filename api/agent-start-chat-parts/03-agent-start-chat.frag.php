@@ -35,7 +35,8 @@
         $startJoinMessage,
         $created,
         $visitorId,
-        $visitorUid
+        $visitorUid,
+        $visitorAlreadyLeft
     ): void {
         if (function_exists('lc_realtime_publish')) {
             $invitePayload = [
@@ -92,6 +93,7 @@
                 'visitor_id' => $visitorId,
                 'visitor_uid' => $visitorUid,
                 'conversation_id' => $convId,
+                'visitor_left' => !empty($visitorAlreadyLeft),
                 'notify' => false,
             ]);
         }

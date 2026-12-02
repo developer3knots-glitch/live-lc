@@ -25,7 +25,10 @@ $countryFilter = strtolower(trim((string) ($_GET['country'] ?? '')));
 if (!in_array($countryFilter, ['pk', 'us', 'other'], true)) {
     $countryFilter = '';
 }
-$onlineSec = 120; // background tabs throttle the 15s ping to about a minute
+// Live sockets refresh last_seen ~45s (visit-ingest alive). Chat marks Left on
+// socket_gone (~15s). Keep Traffic in the same ballpark so a gone visitor is not
+// stuck as "Browsing (tab in background)" for 2 minutes after Chat already says Left.
+$onlineSec = 60;
 $leftSec = 86400;
 
 try {

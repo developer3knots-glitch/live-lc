@@ -285,7 +285,10 @@ try {
         }
     }
 
-    if (function_exists('lc_mark_visitor_on_site')) {
+    // If they already Left, keep left_site_at so Traffic + Chat both show Left
+    // (Start chat must not turn a gone visitor into "Browsing (tab in background)").
+    $visitorAlreadyLeft = !empty($visitor['left_site_at']);
+    if (!$visitorAlreadyLeft && function_exists('lc_mark_visitor_on_site')) {
         lc_mark_visitor_on_site($visitorId);
     }
 
@@ -379,7 +382,8 @@ try {
         $startJoinMessage,
         $created,
         $visitorId,
-        $visitorUid
+        $visitorUid,
+        $visitorAlreadyLeft
     ): void {
         if (function_exists('lc_realtime_publish')) {
             $invitePayload = [
@@ -436,6 +440,7 @@ try {
                 'visitor_id' => $visitorId,
                 'visitor_uid' => $visitorUid,
                 'conversation_id' => $convId,
+                'visitor_left' => !empty($visitorAlreadyLeft),
                 'notify' => false,
             ]);
         }

@@ -218,16 +218,22 @@ try {
             lc_realtime_publish_traffic_presence($visitorId, true, $brandId);
         }
     } elseif ($leftAt && $presenceTs > $prevTs) {
-        // Back on site after Left: a new visit (see lc_mark_visitor_on_site).
-        if (function_exists('lc_mark_visitor_on_site')) {
-            lc_mark_visitor_on_site($visitorId);
-        } else {
-            $db->prepare('UPDATE visitors SET left_site_at = NULL WHERE id = ? AND left_site_at IS NOT NULL')
-                ->execute([$visitorId]);
-        }
-        $leftAt = null;
-        if (function_exists('lc_realtime_publish_traffic_presence')) {
-            lc_realtime_publish_traffic_presence($visitorId, false, $brandId);
+        // Back on site after Left only when the page is actually visible / chat open.
+        // A delayed persist_only "away" (tab in background) must NOT clear Left —
+        // that made Traffic show "Browsing (tab in background)" while Chat stayed Left.
+        $backOnSite = ($pageVis === true) || ($chatOpen === true)
+            || in_array(strtolower(trim((string) ($input['status'] ?? ''))), ['active', 'minimized'], true);
+        if ($backOnSite && !$persistOnly) {
+            if (function_exists('lc_mark_visitor_on_site')) {
+                lc_mark_visitor_on_site($visitorId);
+            } else {
+                $db->prepare('UPDATE visitors SET left_site_at = NULL WHERE id = ? AND left_site_at IS NOT NULL')
+                    ->execute([$visitorId]);
+            }
+            $leftAt = null;
+            if (function_exists('lc_realtime_publish_traffic_presence')) {
+                lc_realtime_publish_traffic_presence($visitorId, false, $brandId);
+            }
         }
     }
 
@@ -240,6 +246,11 @@ try {
     $windowOpenFlag = $windowFocused === null ? (int) ($row['window_focused'] ?? 1) : ($windowFocused ? 1 : 0);
 
     if ($persistOnly) {
+        // Still Left: ignore away/tab flag writes so last_seen stays frozen and
+        // Traffic does not revive them as "Browsing (tab in background)".
+        if ($leftAt) {
+            lc_json(['success' => true, 'event' => 'presence', 'persisted' => true, 'ignored_left' => true]);
+        }
         lc_set_visitor_engagement_flags($visitorId, $chatOpen, $pageVis, $presenceTs > 0 ? $presenceTs : 0, $windowFocused, true);
         lc_json(['success' => true, 'event' => 'presence', 'persisted' => true]);
     }
