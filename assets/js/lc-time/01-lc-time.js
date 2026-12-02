@@ -10,6 +10,22 @@
     var fixedTimezone = (typeof global.LC_ADMIN_TIMEZONE === 'string' && global.LC_ADMIN_TIMEZONE) ? global.LC_ADMIN_TIMEZONE : '';
     var registry = new Set();
     var tickTimer = null;
+    var scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+    // Server clock minus this device's clock. Stored times come from the server, so
+    // every label is shifted onto the viewer's clock (a fresh message reads "Just now").
+    var clockOffsetMs = 0;
+
+    function nowMs() {
+        return Date.now() + clockOffsetMs;
+    }
+
+    function nowIso() {
+        return new Date(nowMs()).toISOString();
+    }
+
+    function toViewer(date) {
+        return clockOffsetMs ? new Date(date.getTime() - clockOffsetMs) : date;
+    }
 
     function parseTimestamp(value) {
         if (value == null || value === '') {
@@ -48,7 +64,12 @@
         return d ? d.toISOString() : '';
     }
 
-    function formatAbsolute(date) {
+    function formatAbsolute(value) {
+        var date = parseTimestamp(value);
+        return date ? absoluteLabel(toViewer(date)) : '';
+    }
+
+    function absoluteLabel(date) {
         if (fixedTimezone) {
             try {
                 return date.toLocaleString(undefined, {
@@ -73,10 +94,11 @@
     }
 
     function formatClock(value) {
-        var date = value instanceof Date ? value : parseTimestamp(value);
-        if (!date) {
+        var parsed = parseTimestamp(value);
+        if (!parsed) {
             return '';
         }
+        var date = toViewer(parsed);
         if (fixedTimezone) {
             try {
                 return date.toLocaleString(undefined, {
@@ -108,7 +130,7 @@
             return '';
         }
 
-        var diffMs = Date.now() - date.getTime();
+        var diffMs = nowMs() - date.getTime();
         if (diffMs < 0) {
             return 'Just now';
         }
@@ -133,24 +155,26 @@
             return days + (days === 1 ? ' day ago' : ' days ago');
         }
 
-        return formatAbsolute(date);
+        return absoluteLabel(toViewer(date));
     }
 
     function formatLocalTime(value) {
-        var date = parseTimestamp(value);
-        if (!date) {
+        var parsed = parseTimestamp(value);
+        if (!parsed) {
             return '';
         }
+        var date = toViewer(parsed);
         var opts = { hour: '2-digit', minute: '2-digit' };
         if (fixedTimezone) { opts.timeZone = fixedTimezone; }
         return date.toLocaleTimeString([], opts);
     }
 
     function formatDateLabel(value) {
-        var date = parseTimestamp(value);
-        if (!date) {
+        var parsed = parseTimestamp(value);
+        if (!parsed) {
             return '';
         }
+        var date = toViewer(parsed);
         var now = new Date();
         var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         var msgDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -177,11 +201,9 @@
         }
         var mode = el.getAttribute('data-time-mode') || 'relative';
         if (mode === 'absolute') {
-            var d = parseTimestamp(ts);
-            el.textContent = d ? formatAbsolute(d) : '';
+            el.textContent = formatAbsolute(ts);
         } else if (mode === 'clock') {
-            var clockDate = parseTimestamp(ts);
-            el.textContent = clockDate ? formatClock(clockDate) : '';
+            el.textContent = formatClock(ts);
         } else if (mode === 'local-time') {
             el.textContent = formatLocalTime(ts);
         } else {

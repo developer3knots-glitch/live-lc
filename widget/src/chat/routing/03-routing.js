@@ -47,7 +47,7 @@
                 _tempId: tempId,
                 sender_type: 'visitor',
                 message: firstMsg,
-                created_at: new Date().toISOString(),
+                created_at: serverNowIso(),
                 delivery_status: 'sent'
             });
         }

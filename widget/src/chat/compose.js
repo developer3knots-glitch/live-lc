@@ -128,13 +128,18 @@
         return '';
     }
 
+    /** "Now" on the server's clock, for bubbles shown before the server confirms them. */
+    function serverNowIso() {
+        return window.LCTime && window.LCTime.nowIso ? window.LCTime.nowIso() : new Date().toISOString();
+    }
+
     function msgTimeHtml(ts) {
-        var iso = window.LCTime ? window.LCTime.toIso(ts || new Date().toISOString()) : '';
+        var iso = window.LCTime ? window.LCTime.toIso(ts || serverNowIso()) : '';
         if (!iso) {
             return '';
         }
-        var label = window.LCTime ? window.LCTime.formatRelative(iso) : '';
-        return '<span class="lc-time" data-timestamp="' + esc(iso) + '">' + esc(label) + '</span>';
+        var label = window.LCTime ? window.LCTime.formatClock(iso) : '';
+        return '<span class="lc-time" data-timestamp="' + esc(iso) + '" data-time-mode="clock">' + esc(label) + '</span>';
     }
 
     function formatDateLabel(ts) {

@@ -19,6 +19,11 @@
         return '<span class="lc-time" data-timestamp="' + esc(iso) + '" data-time-mode="clock">' + esc(window.LCTime.formatClock(iso)) + '</span>';
     }
 
+    /** "Now" on the server's clock, for bubbles shown before the server confirms them. */
+    function serverNowIso() {
+        return window.LCTime && window.LCTime.nowIso ? window.LCTime.nowIso() : new Date().toISOString();
+    }
+
     /**
      * Thread order for the first paint: messages by id (the same rule live inserts use;
      * created_at only has 1 s precision), each internal note before the first message

@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 318;
+var LC_WIDGET_BUILD = 319;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -5032,13 +5032,18 @@ var LC_WIDGET_BUILD = 318;
         return '';
     }
 
+    /** "Now" on the server's clock, for bubbles shown before the server confirms them. */
+    function serverNowIso() {
+        return window.LCTime && window.LCTime.nowIso ? window.LCTime.nowIso() : new Date().toISOString();
+    }
+
     function msgTimeHtml(ts) {
-        var iso = window.LCTime ? window.LCTime.toIso(ts || new Date().toISOString()) : '';
+        var iso = window.LCTime ? window.LCTime.toIso(ts || serverNowIso()) : '';
         if (!iso) {
             return '';
         }
-        var label = window.LCTime ? window.LCTime.formatRelative(iso) : '';
-        return '<span class="lc-time" data-timestamp="' + esc(iso) + '">' + esc(label) + '</span>';
+        var label = window.LCTime ? window.LCTime.formatClock(iso) : '';
+        return '<span class="lc-time" data-timestamp="' + esc(iso) + '" data-time-mode="clock">' + esc(label) + '</span>';
     }
 
     function formatDateLabel(ts) {
@@ -5439,7 +5444,7 @@ var LC_WIDGET_BUILD = 318;
             return;
         }
         var s = document.createElement('script');
-        s.src = siteUrl + '/assets/js/lc-time.js?v=41';
+        s.src = siteUrl + '/assets/js/lc-time.js?v=43';
         s.async = true;
         s.setAttribute('data-lc-time', '1');
         document.head.appendChild(s);
@@ -7352,7 +7357,7 @@ var LC_WIDGET_BUILD = 318;
             _tempId: tempId,
             sender_type: 'visitor',
             message: msg,
-            created_at: new Date().toISOString(),
+            created_at: serverNowIso(),
             delivery_status: 'sent'
         }, { forceScroll: true });
 
@@ -7703,7 +7708,7 @@ var LC_WIDGET_BUILD = 318;
                 id: parseInt(payload.message_id, 10),
                 sender_type: 'system',
                 message: line,
-                created_at: new Date().toISOString()
+                created_at: serverNowIso()
             };
         }
         handleVisitorConversationUpdated(payload);
@@ -10381,7 +10386,7 @@ var LC_WIDGET_BUILD = 318;
         appendMessage({
             sender_type: 'system',
             message: text,
-            created_at: new Date().toISOString(),
+            created_at: serverNowIso(),
             _idlePreview: true
         });
     }
@@ -10576,7 +10581,7 @@ var LC_WIDGET_BUILD = 318;
                 _tempId: tempId,
                 sender_type: 'visitor',
                 message: firstMsg,
-                created_at: new Date().toISOString(),
+                created_at: serverNowIso(),
                 delivery_status: 'sent'
             });
         }

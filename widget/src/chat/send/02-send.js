@@ -166,7 +166,7 @@
             _tempId: tempId,
             sender_type: 'visitor',
             message: msg,
-            created_at: new Date().toISOString(),
+            created_at: serverNowIso(),
             delivery_status: 'sent'
         }, { forceScroll: true });
 

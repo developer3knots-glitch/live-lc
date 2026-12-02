@@ -29,7 +29,7 @@
                 agent_id: myAgentId,
                 agent_name: 'You',
                 note: msg,
-                created_at: new Date().toISOString(),
+                created_at: serverNowIso(),
                 time_label: 'just now'
             };
             appendInlineNote(tempNote);
@@ -87,7 +87,7 @@
                 id: tempId,
                 sender_type: 'agent',
                 message: msg,
-                created_at: new Date().toISOString(),
+                created_at: serverNowIso(),
                 delivery_status: 'sent'
             }));
             if (window.LCTime) window.LCTime.scan(messagesEl);

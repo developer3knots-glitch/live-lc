@@ -38,7 +38,7 @@
         appendMessage({
             sender_type: 'system',
             message: text,
-            created_at: new Date().toISOString(),
+            created_at: serverNowIso(),
             _idlePreview: true
         });
     }

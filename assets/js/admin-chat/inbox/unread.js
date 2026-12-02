@@ -138,8 +138,8 @@
             last_message_at: (msg && msg.created_at)
                 || payload.last_message_at
                 || (existing && existing.last_message_at)
-                || new Date().toISOString(),
-            started_at: payload.started_at || (existing && existing.started_at) || new Date().toISOString(),
+                || serverNowIso(),
+            started_at: payload.started_at || (existing && existing.started_at) || serverNowIso(),
             unread: selectedId === cid
                 ? 0
                 : (existing ? (parseInt(existing.unread, 10) || 0) : (status === 'waiting' ? 1 : 0))
@@ -238,7 +238,7 @@
     function bumpConversationActivity(conversationId, messageText) {
         var id = parseInt(conversationId, 10) || 0;
         if (!id) return;
-        var nowIso = new Date().toISOString();
+        var nowIso = serverNowIso();
         var found = false;
         lastConversations = (lastConversations || []).map(function (row) {
             if ((parseInt(row.id, 10) || 0) !== id) return row;

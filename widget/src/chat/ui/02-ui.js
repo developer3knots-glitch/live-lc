@@ -138,7 +138,7 @@
             return;
         }
         var s = document.createElement('script');
-        s.src = siteUrl + '/assets/js/lc-time.js?v=41';
+        s.src = siteUrl + '/assets/js/lc-time.js?v=43';
         s.async = true;
         s.setAttribute('data-lc-time', '1');
         document.head.appendChild(s);

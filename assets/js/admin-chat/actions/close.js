@@ -31,7 +31,7 @@
                 id: mid,
                 sender_type: 'system',
                 message: body,
-                created_at: (msg && msg.created_at) || new Date().toISOString()
+                created_at: (msg && msg.created_at) || serverNowIso()
             });
         } catch (ePaintClose) {}
     }

@@ -126,7 +126,7 @@
                 id: parseInt(payload.message_id, 10),
                 sender_type: 'system',
                 message: line,
-                created_at: new Date().toISOString()
+                created_at: serverNowIso()
             };
         }
         handleVisitorConversationUpdated(payload);
