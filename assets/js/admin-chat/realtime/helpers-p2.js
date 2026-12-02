@@ -139,25 +139,41 @@
         pendingLiveById = {};
     }
 
+    /**
+     * First current-chat bubble with a higher id than mid. Earlier chats painted above
+     * (data-history) are skipped: a same-IP thread there can have higher ids and used to
+     * pull new messages up into the history block.
+     */
+    function messageNodeAfterId(mid, skipEl) {
+        if (!messagesEl || mid < 1) return null;
+        var nodes = messagesEl.querySelectorAll('.lc-msg[data-id]');
+        for (var i = 0; i < nodes.length; i++) {
+            if (nodes[i] === skipEl || nodes[i].getAttribute('data-history') === '1') continue;
+            var raw = nodes[i].getAttribute('data-id') || '';
+            if (raw.indexOf('temp_') === 0) continue;
+            if ((parseInt(raw, 10) || 0) > mid) return nodes[i];
+        }
+        return null;
+    }
+
     function placeLiveMessageHtml(m) {
         var html = renderMessage(m);
         if (!html || !messagesEl) return;
-        var mid = parseInt(m.id, 10) || 0;
-        if (mid < 1) {
-            messagesEl.insertAdjacentHTML('beforeend', html);
+        var after = messageNodeAfterId(parseInt(m.id, 10) || 0, null);
+        if (after) {
+            after.insertAdjacentHTML('beforebegin', html);
             return;
         }
-        var nodes = messagesEl.querySelectorAll('.lc-msg[data-id]');
-        for (var i = 0; i < nodes.length; i++) {
-            var raw = nodes[i].getAttribute('data-id') || '';
-            if (raw.indexOf('temp_') === 0) continue;
-            var other = parseInt(raw, 10) || 0;
-            if (other > mid) {
-                nodes[i].insertAdjacentHTML('beforebegin', html);
-                return;
-            }
-        }
         messagesEl.insertAdjacentHTML('beforeend', html);
+    }
+
+    /** A sent bubble just got its real id: move it to its id order (an earlier visitor line may sit below it). */
+    function placeConfirmedMessageEl(el) {
+        var mid = parseInt(el && el.getAttribute('data-id'), 10) || 0;
+        var after = messageNodeAfterId(mid, el);
+        if (after && el.nextElementSibling !== after) {
+            after.parentNode.insertBefore(el, after);
+        }
     }
 
     function flushPendingLiveMessages() {
@@ -204,10 +220,11 @@
             }
             if (matched) {
                 matched.setAttribute('data-id', String(mid));
+                placeConfirmedMessageEl(matched);
                 if (m.created_at && window.LCTime) {
                     var timeEl = matched.querySelector('.lc-time[data-timestamp], [data-timestamp]');
                     if (timeEl) {
-                        window.LCTime.mount(timeEl, m.created_at, 'relative');
+                        window.LCTime.mount(timeEl, m.created_at, 'clock');
                     }
                 }
                 if (m.delivery_status || m.is_read) {

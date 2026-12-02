@@ -15,7 +15,39 @@
         if (!iso) {
             return '';
         }
-        return '<span class="lc-time" data-timestamp="' + esc(iso) + '">' + esc(window.LCTime.formatRelative(iso)) + '</span>';
+        // Agents and supervisors read the exact send time (date + seconds), not "3 hr ago".
+        return '<span class="lc-time" data-timestamp="' + esc(iso) + '" data-time-mode="clock">' + esc(window.LCTime.formatClock(iso)) + '</span>';
+    }
+
+    /**
+     * Thread order for the first paint: messages by id (the same rule live inserts use;
+     * created_at only has 1 s precision), each internal note before the first message
+     * written after it.
+     */
+    function orderThreadFeed(messages, notes) {
+        function timeOf(ts) {
+            var d = ts && window.LCTime ? window.LCTime.parseTimestamp(ts) : null;
+            return d ? d.getTime() : 0;
+        }
+        var msgs = (messages || []).slice().sort(function (a, b) {
+            return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0);
+        });
+        var pending = (notes || []).slice().sort(function (a, b) {
+            return timeOf(a.created_at) - timeOf(b.created_at);
+        });
+        var out = [];
+        var n = 0;
+        msgs.forEach(function (m) {
+            var t = timeOf(m.created_at);
+            while (n < pending.length && t > 0 && timeOf(pending[n].created_at) < t) {
+                out.push({ type: 'note', item: pending[n++] });
+            }
+            out.push({ type: 'msg', item: m });
+        });
+        while (n < pending.length) {
+            out.push({ type: 'note', item: pending[n++] });
+        }
+        return out;
     }
 
     /** Official dual-check SVGs - read uses hardcoded #53bdeb fill (CSS cannot wash to white). */
@@ -122,6 +154,7 @@
         if (rid > maxNumericAgentMsgIdInDom()) {
             var t = temps[0];
             t.setAttribute('data-id', String(rid));
+            placeConfirmedMessageEl(t);
             return t;
         }
         return null;

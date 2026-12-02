@@ -52,29 +52,12 @@
                     if (data.prior_threads && data.prior_threads.length) {
                         html += buildPriorThreadsHtml(data.prior_threads, c);
                     }
-                    var feedItems = [];
                     (data.messages || []).forEach(function (m) {
-                        feedItems.push({ type: 'msg', item: m, ts: m.created_at || '' });
                         if (m.id > lastMsgId) {
                             lastMsgId = m.id;
                         }
                     });
-                    (data.notes || []).forEach(function (n) {
-                        feedItems.push({ type: 'note', item: n, ts: n.created_at || '' });
-                    });
-                    feedItems.sort(function (a, b) {
-                        var ta = 0;
-                        if (a.ts) {
-                            var isoA = window.LCTime && window.LCTime.toIso ? window.LCTime.toIso(a.ts) : '';
-                            ta = isoA ? new Date(isoA).getTime() : new Date(a.ts).getTime();
-                        }
-                        var tb = 0;
-                        if (b.ts) {
-                            var isoB = window.LCTime && window.LCTime.toIso ? window.LCTime.toIso(b.ts) : '';
-                            tb = isoB ? new Date(isoB).getTime() : new Date(b.ts).getTime();
-                        }
-                        return (isNaN(ta) ? 0 : ta) - (isNaN(tb) ? 0 : tb);
-                    });
+                    var feedItems = orderThreadFeed(data.messages, data.notes);
                     var incomingPresenceIds = {};
                     feedItems.forEach(function (entry) {
                         if (entry.type === 'note') {
@@ -135,7 +118,7 @@
                                 added += 1;
                             }
                         } else {
-                            messagesEl.insertAdjacentHTML('beforeend', renderMessage(m));
+                            placeLiveMessageHtml(m);
                             if (mid > lastMsgId) lastMsgId = mid;
                             added += 1;
                             if (m.sender_type === 'system' && isPresenceLogText(m.message)) {

@@ -125,6 +125,7 @@
                 }
                 if (tempEl && mid > 0) {
                     tempEl.setAttribute('data-id', String(mid));
+                    placeConfirmedMessageEl(tempEl);
                     if (mid > lastMsgId) lastMsgId = mid;
                     flushPendingReceiptForId(mid);
                 } else if (!tempEl && mid > 0) {
