@@ -1,6 +1,51 @@
 /**
  * admin-chat/realtime/bind-inbox.js — WS inbox.changed (no HTTP delay)
  */
+    /** Another agent claimed a waiting chat — drop it from Unassigned for everyone else. */
+    function applyPeerAssignmentLocally(payload) {
+        payload = payload || {};
+        var cid = parseInt(payload.conversation_id || payload.id, 10) || 0;
+        if (!cid) return false;
+        var status = String(payload.status || '').toLowerCase();
+        if (status !== 'active') return false;
+        var aid = parseInt(payload.agent_id, 10) || 0;
+        if (aid < 1) return false;
+
+        var patch = {
+            id: cid,
+            status: 'active',
+            agent_id: aid
+        };
+        if (payload.agent_name) patch.agent_name = payload.agent_name;
+        if (payload.agent && payload.agent.name) patch.agent_name = payload.agent.name;
+        if (payload.last_message) patch.last_message = payload.last_message;
+        if (payload.message && (payload.message.message || payload.message.body)) {
+            patch.last_message = payload.message.message || payload.message.body;
+        }
+        if (payload.last_message_at) patch.last_message_at = payload.last_message_at;
+        else if (payload.message && payload.message.created_at) {
+            patch.last_message_at = payload.message.created_at;
+        }
+        syncConversationListStatus(patch);
+        refreshWaitingBadgeFromLocal();
+        return true;
+    }
+
+    function refreshWaitingBadgeFromLocal() {
+        var waiting = 0;
+        (lastConversations || []).forEach(function (c) {
+            if (c && String(c.status || '') === 'waiting') waiting += 1;
+        });
+        var badge = document.getElementById('lc-waiting-badge');
+        if (!badge) return;
+        if (waiting > 0) {
+            badge.style.display = 'inline-flex';
+            badge.textContent = waiting + ' incoming';
+        } else {
+            badge.style.display = 'none';
+        }
+    }
+
     function bindAgentRtInbox(realtimeClient) {
         realtimeClient.on('inbox.changed', function (payload) {
             var cid = parseInt(payload && payload.conversation_id, 10) || 0;
@@ -12,11 +57,19 @@
             if (payload && (payload.transferred || payload.taken_over)) {
                 upsertInboxRowFromRealtime(payload);
                 if (cid && msg) patchInboxRowActivity(cid, msg, { countUnread: false });
+                refreshWaitingBadgeFromLocal();
                 return;
             }
 
-            // Assign / join / reopen: instant local seed when the row is missing.
-            if (cid && (inboxStatus === 'active' || inboxStatus === 'waiting'
+            // Assign claim: always patch existing waiting rows to active (not only when missing).
+            // Previously only seeded missing rows — peer agents kept seeing claimed chats in Unassigned.
+            if (cid && inboxStatus === 'active' && inboxAgent > 0) {
+                if (inboxHasConversation(cid) || currentTab === 'waiting' || currentTab === 'all') {
+                    applyPeerAssignmentLocally(payload);
+                } else if (inboxAgent === myAgentId) {
+                    upsertInboxRowFromRealtime(payload);
+                }
+            } else if (cid && (inboxStatus === 'waiting'
                     || (inboxAgent > 0 && inboxAgent === myAgentId))) {
                 if (!inboxHasConversation(cid)) {
                     upsertInboxRowFromRealtime(payload);

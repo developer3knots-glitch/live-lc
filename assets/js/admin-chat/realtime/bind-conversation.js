@@ -7,6 +7,26 @@ realtimeClient.on('conversation.updated', function (payload) {
             if (payload && (payload.transferred || payload.taken_over)) {
                 // Local patch only — never HTTP-refresh inbox on WS frames.
                 upsertInboxRowFromRealtime(payload);
+                if (typeof refreshWaitingBadgeFromLocal === 'function') {
+                    refreshWaitingBadgeFromLocal();
+                }
+            }
+            // Peer assign (agent-accept): status=active + agent_id must leave Unassigned for everyone.
+            if (payload && String(payload.status || '') === 'active'
+                && payload.agent_id !== undefined && payload.agent_id !== null
+                && (parseInt(payload.agent_id, 10) || 0) > 0
+                && cid
+                && !(selectedId && cid === selectedId)) {
+                if (typeof applyPeerAssignmentLocally === 'function') {
+                    applyPeerAssignmentLocally(payload);
+                } else {
+                    syncConversationListStatus({
+                        id: cid,
+                        status: 'active',
+                        agent_id: parseInt(payload.agent_id, 10) || 0,
+                        agent: payload.agent || undefined
+                    });
+                }
             }
             if (payload && payload.status === 'closed' && cid) {
                 if (isStaleAdminClose(cid, payload)) {
@@ -110,6 +130,9 @@ realtimeClient.on('conversation.updated', function (payload) {
                         status: 'active',
                         agent_id: newAgent
                     });
+                    if (typeof refreshWaitingBadgeFromLocal === 'function') {
+                        refreshWaitingBadgeFromLocal();
+                    }
                 } else if (payload && payload.status === 'active' && !hasAgentField) {
                     // Status refresh only — keep existing assignee (My chats membership).
                     syncConversationListStatus({ id: cid, status: 'active' });

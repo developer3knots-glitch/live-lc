@@ -82,6 +82,11 @@
         if ((tab || currentTab) === 'active' && String(c.status || '') === 'active') {
             return false;
         }
+        // Unassigned: once claimed (active + assignee), purge so peers stop seeing it.
+        if ((tab || currentTab) === 'waiting' && String(c.status || '') === 'active'
+            && (parseInt(c.agent_id, 10) || 0) > 0) {
+            return true;
+        }
         if (inboxSearch) return false;
         return !conversationMatchesTab(c, tab || currentTab);
     }
