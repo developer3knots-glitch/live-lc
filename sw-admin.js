@@ -28,15 +28,18 @@ self.addEventListener('push', function (event) {
     }
     event.waitUntil(
         self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+            // Only a FOCUSED admin tab owns the alert (in-tab toast + sound).
+            // Unfocused / minimized / background tabs often have JS frozen, so
+            // local WS banners never fire — push must still show for those.
+            // Same tag as local banners coalesces doubles when both paths run.
             for (var i = 0; i < clientList.length; i++) {
                 var client = clientList[i];
                 var url = client && client.url ? client.url : '';
                 var onAdmin = url.indexOf('/admin/') !== -1 || url.indexOf('/admin?') !== -1;
                 if (!onAdmin) continue;
-                // Any open admin tab owns the alert (WS → local OS banner). Showing
-                // push too caused doubles when focused, and "focused-only" skip left
-                // background tabs with neither push nor local banner.
-                return;
+                if (client.focused === true || client.visibilityState === 'visible') {
+                    return;
+                }
             }
             var target = data.url || '/admin/chats.php';
             var quiet = data.silent === true;

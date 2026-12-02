@@ -35,25 +35,40 @@
             return false;
         }
 
+        /** Settings → Silent / none / off = OS banner with no chime. */
+        function notifyEventIsSilent(eventName) {
+            var key = String(eventName || '');
+            if (!key) return false;
+            var map = window.LC_NOTIFY_SOUNDS || {};
+            var sound = String(map[key] || 'default').toLowerCase();
+            return sound === 'none' || sound === 'off' || sound === 'silent';
+        }
+
         /**
-         * One delivery path per claimed event:
+         * One delivery path per claimed event (honors LCNotifyEnabled upstream):
          * - foreground → toast + sound (+ tab pulse); never OS banner
          * - background → local OS banner via SW showNotification / Notification API
-         *   (open admin tab owns the alert; server push is suppressed while any
-         *   admin client exists — see sw-admin.js)
+         *   Server push still covers frozen background tabs (sw-admin skips only
+         *   when a focused admin window is visible).
          */
         function deliverClaimedNotify(opts) {
             opts = opts || {};
+            if (opts.soundEvent && window.LCNotifyEnabled && !window.LCNotifyEnabled(opts.soundEvent)) {
+                return 'disabled';
+            }
             if (pageIsBackground()) {
                 // Always show a local OS banner while this tab is open-but-hidden.
-                // Skipping when a SW was registered left agents with no banner when
-                // push subscription / server push lagged or failed.
+                // Push covers the case where this tab's JS is frozen.
                 if (opts.browser && typeof opts.browser === 'object') {
+                    var browserOpts = Object.assign({}, opts.browser.options || {});
+                    if (notifyEventIsSilent(opts.soundEvent)) {
+                        browserOpts.silent = true;
+                    }
                     fireBrowserPush(
                         opts.browser.name,
                         opts.browser.detail,
                         opts.browser.key,
-                        opts.browser.options || {}
+                        browserOpts
                     );
                 }
                 return 'background';
@@ -92,6 +107,9 @@
                 requireInteraction: false,
                 data: { url: targetUrl }
             };
+            if (options.silent === true) {
+                opts.silent = true;
+            }
 
             function autoCloseSwNotification(reg, closeTag) {
                 if (!reg || typeof reg.getNotifications !== 'function') return;

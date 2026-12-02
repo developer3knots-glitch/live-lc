@@ -64,6 +64,7 @@
                 var title = titleMap[event] || 'Live chat';
                 var baseUrl = String(window.LC_BASE_URL || '').replace(/\/$/, '');
                 window.LCNotifyDeliver({
+                    soundEvent: event,
                     browser: {
                         name: title,
                         detail: '',
@@ -77,7 +78,7 @@
                     }
                 });
             }
-            return false;
+            return true;
         }
 
         if (window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
