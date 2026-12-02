@@ -129,8 +129,10 @@ try {
                     $formattedConv['visitor_presence'] = $vp;
                 }
             }
+            // Cached geo only — live IP lookup blocked chat-open (1–2s). Missing
+            // place fields fill in from pageviews / traffic elsewhere.
             if ($visitorId > 0 && function_exists('lc_visitor_geo_payload')) {
-                $geo = lc_visitor_geo_payload([
+                $formattedConv['visitor_geo'] = lc_visitor_geo_payload([
                     'visitor_country' => $conv['visitor_country'] ?? '',
                     'visitor_geo_city' => $conv['visitor_geo_city'] ?? null,
                     'visitor_geo_region' => $conv['visitor_geo_region'] ?? null,
@@ -138,20 +140,6 @@ try {
                     'visitor_geo_lon' => $conv['visitor_geo_lon'] ?? null,
                     'geo_source' => $conv['visitor_geo_source'] ?? null,
                 ]);
-                $placeMissing = trim((string) ($geo['city'] ?? '')) === ''
-                    || trim((string) ($geo['region'] ?? '')) === ''
-                    || (int) ($conv['visitor_geo_rev'] ?? 0) < 2;
-                if ($placeMissing && function_exists('lc_refresh_visitor_geo')) {
-                    $geoIp = trim((string) ($conv['visitor_ipv4'] ?? ''));
-                    if ($geoIp === '') {
-                        $geoIp = trim((string) ($conv['visitor_ip'] ?? ''));
-                    }
-                    $fresh = lc_refresh_visitor_geo($visitorId, $geoIp);
-                    if (trim((string) ($fresh['label'] ?? '')) !== '' && strcasecmp((string) $fresh['label'], 'Unknown') !== 0) {
-                        $geo = $fresh;
-                    }
-                }
-                $formattedConv['visitor_geo'] = $geo;
             }
             return $formattedConv;
         })(),

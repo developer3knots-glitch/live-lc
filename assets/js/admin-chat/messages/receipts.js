@@ -100,11 +100,10 @@
     function scheduleReceiptSyncBursts() {
         if (!selectedId) return;
         clearReceiptSyncBursts();
-        [80, 250, 800].forEach(function (ms) {
-            receiptSyncTimers.push(setTimeout(function () {
-                if (selectedId && typeof window.__lcSyncReceiptsNow === 'function') {
-                    window.__lcSyncReceiptsNow();
-                }
-            }, ms));
-        });
+        // One backup sync — open hydrate already returns receipts on agent-poll.
+        receiptSyncTimers.push(setTimeout(function () {
+            if (selectedId && typeof window.__lcSyncReceiptsNow === 'function') {
+                window.__lcSyncReceiptsNow();
+            }
+        }, 600));
     }

@@ -73,7 +73,6 @@
                     restoreUnsavedPresenceLogs(unsavedPresence);
                     if (typeof flushPendingLiveMessages === 'function') flushPendingLiveMessages();
                     needsFullHistory = false;
-                    loadPriorThreads(selectedId);
                     // Never jump lastMsgId to message_cursor — that skips unpainted rows
                     // (supervisor then never sees attending-agent replies via poll).
                     lastMsgId = maxPaintedMessageId() || lastMsgId;
@@ -84,6 +83,11 @@
                     stickToBottom = true;
                     scrollMessagesToBottom(true);
                     scheduleMessageGapFill(data.message_cursor, opts);
+                    // Prior history after first paint so switch stays snappy.
+                    var priorCid = selectedId;
+                    setTimeout(function () {
+                        if (selectedId === priorCid) loadPriorThreads(priorCid);
+                    }, 0);
                 }
 
                 function paintIncremental() {

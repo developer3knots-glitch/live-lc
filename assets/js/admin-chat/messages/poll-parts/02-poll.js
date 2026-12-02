@@ -1,5 +1,6 @@
 /* assets/js/admin-chat/messages/poll-parts/02-poll.js — part 2 of poll.js.splitting */
                 if (c.status === 'closed') {
+                    // Messages first — details/map must not delay the thread paint.
                     if (isFirstLoad) {
                         paintFirstLoadFrame();
                     } else {
@@ -23,6 +24,13 @@
                     return;
                 }
 
+                // Paint the thread before details/tags/map so chat switch feels instant.
+                if (isFirstLoad) {
+                    paintFirstLoadFrame();
+                } else {
+                    paintIncremental();
+                }
+
                 visitorNameEl.textContent = c.visitor_name || 'Visitor';
                 updateHeaderAvatar(c.visitor_name || 'Visitor');
                 applyPolledVisitorPresence(c);
@@ -44,11 +52,6 @@
                 updateChatActions(c, data.can_compose, 'poll');
                 loadChatTags(selectedId);
 
-                if (isFirstLoad) {
-                    paintFirstLoadFrame();
-                } else {
-                    paintIncremental();
-                }
                 if (c.status === 'active') seedOpenThreadWatermark(conversationId);
                 if (!opts.skipJourney && !(typeof isRealtimeWsLive === 'function' && isRealtimeWsLive())) {
                     loadPageJourney(false);

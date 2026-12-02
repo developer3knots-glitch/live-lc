@@ -82,7 +82,10 @@
         maxKnownReadAgentMsgId = 0;
         maxKnownDeliveredAgentMsgId = 0;
         clearReceiptSyncBursts();
-        messagesEl.innerHTML = '';
+        // Keep a light placeholder instead of a fully blank pane while history loads.
+        if (messagesEl) {
+            messagesEl.innerHTML = '<div class="lc-msg system" role="status"><div class="lc-msg-body">Loading chat…</div></div>';
+        }
         if (typeof clearPendingLiveMessages === 'function') clearPendingLiveMessages();
         setChatThreadOpen(true);
         lastJourneyId = 0;
@@ -131,8 +134,11 @@
             journeyToggle.classList.remove('is-open');
         }
         loadCanned();
-        loadPageJourney(true);
-        loadConversationNotes(id);
+        // Journey after a tick — do not compete with history hydrate.
+        // Notes come back on agent-poll; skip the duplicate notes HTTP on open.
+        setTimeout(function () {
+            if (selectedId === id) loadPageJourney(true);
+        }, 0);
         clearLocalUnread(id);
         // Seed Returning/New / blocked from inbox row immediately (before poll returns)
         if (lastConversations && lastConversations.length) {
