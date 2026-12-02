@@ -174,7 +174,7 @@ try {
     if ($leftSite) {
         $chatOpen = false;
         $pageVis = false;
-        $markedLeft = lc_mark_visitor_left_site($visitorId, $presenceTs);
+        $markedLeft = lc_mark_visitor_left_site($visitorId, $presenceTs, (string) ($input['left_reason'] ?? ''));
         if (!$markedLeft) {
             $fresh = [];
             try {

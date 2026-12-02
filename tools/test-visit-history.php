@@ -112,6 +112,41 @@ lc_mark_visitor_on_site($v);
 $h = history($v);
 check('30+ minutes quiet archives the visit ending at last_seen', count($h) === 1 && $h[0]['ended_at'] === $seen, json_encode($h));
 
+// Closed the tab (browser said so) and opened the site again 20 s later: new visit.
+require_once __DIR__ . '/../includes/pageviews/02-part.php';
+$v = visitor(86400, 30, -1);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_left_site($v, 0, 'tab_closed');
+$db->prepare('UPDATE visitors SET left_site_at = ? WHERE id = ?')->execute([ago(20), $v]);
+lc_mark_visitor_on_site($v);
+check('tab closed, back after 20 s: new visit', row($v)['visit_started_at'] !== $start && count(history($v)) === 1 && row($v)['left_reason'] === null, json_encode(row($v)));
+
+// Tab closed but back within 5 s (a reload the widget could not detect): same visit.
+$v = visitor(600, 10, -1);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_left_site($v, 0, 'tab_closed');
+$db->prepare('UPDATE visitors SET left_site_at = ? WHERE id = ?')->execute([ago(5), $v]);
+lc_mark_visitor_on_site($v);
+check('tab closed, back within 5 s: same visit', row($v)['visit_started_at'] === $start && history($v) === []);
+
+// Node lost the socket (phone switched apps), back after 20 s: same visit.
+$v = visitor(600, 30, -1);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_left_site($v, 0, 'socket_gone');
+$db->prepare('UPDATE visitors SET left_site_at = ? WHERE id = ?')->execute([ago(20), $v]);
+lc_mark_visitor_on_site($v);
+check('socket gone, back after 20 s: same visit', row($v)['visit_started_at'] === $start && history($v) === []);
+
+// Browser close first, Node's socket_gone later: the reason stays tab_closed (and the reverse upgrades).
+$v = visitor(600, 30, -1);
+lc_mark_visitor_left_site($v, 0, 'tab_closed');
+lc_mark_visitor_left_site($v, 0, 'socket_gone');
+check('socket_gone does not overwrite tab_closed', row($v)['left_reason'] === 'tab_closed', json_encode(row($v)));
+$v = visitor(600, 30, -1);
+lc_mark_visitor_left_site($v, 0, 'socket_gone');
+lc_mark_visitor_left_site($v, 0, 'site_left');
+check('a later browser close upgrades socket_gone', row($v)['left_reason'] === 'site_left', json_encode(row($v)));
+
 // lc_mark_visitor_visit_started (first hit of a brand-new visitor) archives anything before it.
 $v = visitor(1200, 400, 400);
 $start = row($v)['visit_started_at'];

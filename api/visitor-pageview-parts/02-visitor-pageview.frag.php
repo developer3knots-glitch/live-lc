@@ -36,7 +36,8 @@
                 WHERE id = ?
             ')->execute([$storeIp, $userAgent ?: null, mb_substr($pageUrl, 0, 500), $visitorId]);
         }
-        $markedLeft = lc_mark_visitor_left_site($visitorId, $leaveTs);
+        $leaveReason = trim((string) ($input['left_reason'] ?? '')) ?: ($event === 'site_leave' ? 'site_left' : 'tab_closed');
+        $markedLeft = lc_mark_visitor_left_site($visitorId, $leaveTs, $leaveReason);
         if (!$markedLeft) {
             lc_json([
                 'success' => true,

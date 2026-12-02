@@ -32,6 +32,9 @@ function lc_ensure_visitor_presence_schema(): void
         if (!in_array('left_site_at', $cols, true)) {
             lc_db()->exec('ALTER TABLE visitors ADD COLUMN left_site_at DATETIME NULL DEFAULT NULL AFTER last_seen');
         }
+        if (!in_array('left_reason', $cols, true)) {
+            lc_db()->exec('ALTER TABLE visitors ADD COLUMN left_reason VARCHAR(20) NULL DEFAULT NULL AFTER left_site_at');
+        }
         if (!in_array('widget_open', $cols, true)) {
             lc_db()->exec('ALTER TABLE visitors ADD COLUMN widget_open TINYINT(1) NOT NULL DEFAULT 0 AFTER left_site_at');
         }
@@ -156,10 +159,12 @@ function lc_mark_visitor_on_site(int $visitorId): void
     lc_ensure_visitor_presence_schema();
     $before = lc_visit_history_snapshot($visitorId);
     try {
-        // A reload / slow page hop sets Left and comes back within seconds: keep
-        // the visit clock. Back after a minute (or from another device) is a new
-        // visit and the clock starts at 0.
-        // No leave beacon (phone killed the tab, crash): a new visit only after
+        // Back after the browser said the tab closed / went to another site:
+        // a new visit once 15 s have passed (a reload the widget could not
+        // detect, e.g. Safari's toolbar button, comes back faster than that).
+        // Left inferred by Node (socket gone — phone switched apps, network
+        // blip): same visit if back within a minute.
+        // No leave at all (phone killed the tab, crash): a new visit only after
         // 30 minutes of silence — the same idle rule as includes/visits.php.
         // last_seen stays fresh from Node's 60 s alive report while connected.
         lc_db()->prepare('
@@ -171,6 +176,11 @@ function lc_mark_visitor_on_site(int $visitorId): void
                         AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND)
                     )
                     OR (
+                        left_site_at IS NOT NULL
+                        AND left_reason IN (\'tab_closed\', \'site_left\')
+                        AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 SECOND)
+                    )
+                    OR (
                         last_seen IS NOT NULL
                         AND last_seen < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1800 SECOND)
                     ),
@@ -178,6 +188,7 @@ function lc_mark_visitor_on_site(int $visitorId): void
                     visit_started_at
                 ),
                 left_site_at = NULL,
+                left_reason = NULL,
                 last_seen = UTC_TIMESTAMP()
             WHERE id = ?
         ')->execute([$visitorId]);

@@ -26,7 +26,14 @@ function lc_normalize_presence_ts(int $ts): int
     return $ts;
 }
 
-function lc_mark_visitor_left_site(int $visitorId, int $signalTs = 0): bool
+/** tab_closed / site_left (the browser said so) or socket_gone (Node inferred it). */
+function lc_normalize_left_reason(string $reason): ?string
+{
+    $reason = strtolower(trim($reason));
+    return in_array($reason, ['tab_closed', 'site_left', 'socket_gone'], true) ? $reason : null;
+}
+
+function lc_mark_visitor_left_site(int $visitorId, int $signalTs = 0, string $reason = ''): bool
 {
     if ($visitorId < 1) {
         return false;
@@ -34,11 +41,20 @@ function lc_mark_visitor_left_site(int $visitorId, int $signalTs = 0): bool
     lc_ensure_visitor_presence_schema();
     $signalTs = lc_normalize_presence_ts($signalTs);
     $norm = lc_presence_ts_ms_sql('presence_ts');
+    $reason = lc_normalize_left_reason($reason);
+    // Before left_site_at: MySQL evaluates SET left to right. A new leave takes this
+    // reason; on an existing one the browser's own close outranks Node's socket_gone.
+    $reasonSql = 'left_reason = CASE
+                WHEN left_site_at IS NULL OR (last_seen IS NOT NULL AND last_seen > left_site_at) THEN ?
+                WHEN ? IN (\'tab_closed\', \'site_left\') THEN ?
+                ELSE left_reason
+            END,';
     try {
         if ($signalTs > 0) {
             $stmt = lc_db()->prepare('
                 UPDATE visitors
-                SET left_site_at = IF(
+                SET ' . $reasonSql . '
+                    left_site_at = IF(
                         left_site_at IS NULL OR (last_seen IS NOT NULL AND last_seen > left_site_at),
                         UTC_TIMESTAMP(),
                         left_site_at
@@ -49,7 +65,7 @@ function lc_mark_visitor_left_site(int $visitorId, int $signalTs = 0): bool
                 WHERE id = ?
                   AND ' . $norm . ' <= ?
             ');
-            $stmt->execute([$signalTs, $visitorId, $signalTs]);
+            $stmt->execute([$reason, $reason, $reason, $signalTs, $visitorId, $signalTs]);
             if ($stmt->rowCount() > 0) {
                 return true;
             }
@@ -64,7 +80,8 @@ function lc_mark_visitor_left_site(int $visitorId, int $signalTs = 0): bool
         }
         lc_db()->prepare('
             UPDATE visitors
-            SET left_site_at = IF(
+            SET ' . $reasonSql . '
+                left_site_at = IF(
                     left_site_at IS NULL OR (last_seen IS NOT NULL AND last_seen > left_site_at),
                     UTC_TIMESTAMP(),
                     left_site_at
@@ -72,7 +89,7 @@ function lc_mark_visitor_left_site(int $visitorId, int $signalTs = 0): bool
                 widget_open = 0,
                 page_visible = 0
             WHERE id = ?
-        ')->execute([$visitorId]);
+        ')->execute([$reason, $reason, $reason, $visitorId]);
         return true;
     } catch (Throwable $e) {
         return false;
