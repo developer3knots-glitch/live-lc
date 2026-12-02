@@ -119,6 +119,7 @@
         var gclidRow = document.getElementById('lc-traffic-meta-gclid-row');
         if (gclidRow) gclidRow.hidden = !gclid;
         setMetaText('lc-traffic-meta-time', formatSiteTime(rowTimeSeconds(row)));
+        setMetaText('lc-traffic-meta-landed', row.landed_at && window.LCTime ? window.LCTime.formatClock(row.landed_at) : '');
         setMetaText('lc-traffic-meta-page', stripUrlParam(pageUrl, 'gclid'));
         setMetaText('lc-traffic-meta-group', extra.brand_name || row.brand_name || '');
         setMetaText('lc-traffic-meta-ticket', extra.ticket || '');

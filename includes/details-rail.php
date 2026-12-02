@@ -93,6 +93,7 @@ function lc_details_rail_field_groups(): array
             'came_from' => 'Came from',
             'gclid' => 'GCLID',
             'chat_duration' => 'Chat duration',
+            'landed_at' => 'Landed at',
             'time_on_site' => 'Time on site',
             'current_page' => 'Current page',
             'chat_page' => 'Chat page',

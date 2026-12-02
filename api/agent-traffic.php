@@ -621,6 +621,7 @@ try {
                 : ((int) $row['visitor_id']) . '-' . ($startedTs !== false ? $startedTs : 0),
             'archived' => $archivedVisitId > 0,
             'time_on_pages_label' => lc_format_duration_label($timeSec) ?: '0s',
+            'landed_at' => $startedTs !== false ? gmdate('Y-m-d\TH:i:s', $startedTs) . '.000Z' : null,
             'last_seen' => !empty($row['last_seen']) ? lc_to_iso8601($row['last_seen']) : null,
             'returning' => lc_traffic_visitor_is_returning($row),
             'chat_url' => $conversationId

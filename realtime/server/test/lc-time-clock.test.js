@@ -20,6 +20,8 @@ function load(opts) {
   const store = opts.store || {};
   const calls = [];
   const win = {
+    LC_ADMIN_TIMEZONE: opts.timezone,
+    LC_ADMIN_FULL_TIME: opts.fullTime,
     localStorage: {
       getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
       setItem: function (k, v) { store[k] = String(v); },
@@ -74,6 +76,41 @@ test('clocks in step (within 2 s): nothing is shifted', async function () {
   const iso = new Date(Date.now() - 2 * HOUR).toISOString();
   assert.equal(t.LCTime.formatRelative(iso), '2 hr ago');
   assert.equal(t.LCTime.formatClock(iso), t.LCTime.formatClock(new Date(Date.parse(iso))));
+});
+
+test('admin pages show the full time in the admin timezone, "ago" only in the tooltip', function () {
+  const t = load({ timezone: 'America/New_York', fullTime: true });
+  const iso = '2026-12-02T11:10:05.000Z';
+  const full = t.LCTime.formatRelative(iso);
+  assert.match(full, /2026/);
+  assert.match(full, /6:10:05/, 'New York is UTC-5 in December');
+  assert.match(t.LCTime.formatAgo(new Date(Date.now() - 3 * 60000).toISOString()), /3 min ago/);
+
+  const attrs = { 'data-timestamp': iso };
+  const el = {
+    textContent: '',
+    getAttribute: function (k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    setAttribute: function (k, v) { attrs[k] = String(v); },
+  };
+  t.LCTime.register(el);
+  assert.equal(el.textContent, full);
+  assert.ok(attrs.title, 'relative time kept as tooltip');
+});
+
+test('Today / Yesterday follow the admin timezone, not the device', function () {
+  const ny = load({ timezone: 'America/New_York', fullTime: true });
+  const now = Date.now();
+  const nyKey = function (ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }); };
+  // A moment that is "yesterday" in New York.
+  let probe = now - 3600 * 1000;
+  while (nyKey(probe) === nyKey(now)) probe -= 3600 * 1000;
+  assert.equal(ny.LCTime.formatDateLabel(new Date(probe).toISOString()), 'Yesterday');
+  assert.equal(ny.LCTime.formatDateLabel(new Date(now).toISOString()), 'Today');
+});
+
+test('widget (no admin flags) keeps relative labels', function () {
+  const w = load({});
+  assert.equal(w.LCTime.formatRelative(new Date(Date.now() - 5 * 60000).toISOString()), '5 min ago');
 });
 
 test('cached offset is reused without another request', async function () {

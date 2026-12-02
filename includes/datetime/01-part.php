@@ -142,9 +142,10 @@ function lc_time_span(?string $datetime, string $mode = 'relative'): string
         return ' - ';
     }
 
+    // Admin pages show the full time in the admin timezone; LCTime keeps it live.
     $label = $mode === 'absolute'
         ? lc_format_datetime_tz($datetime, lc_account_timezone(), 'd M Y, g:i A')
-        : lc_time_ago($datetime);
+        : lc_format_datetime_tz($datetime, lc_account_timezone(), 'd M Y, g:i:s A');
 
     return '<span class="lc-time" data-timestamp="' . htmlspecialchars($iso, ENT_QUOTES, 'UTF-8') . '"'
         . ($mode !== 'relative' ? ' data-time-mode="' . htmlspecialchars($mode, ENT_QUOTES, 'UTF-8') . '"' : '')

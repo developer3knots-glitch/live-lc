@@ -90,6 +90,7 @@ require __DIR__ . '/includes/header.php';
                         <th>Country</th>
                         <th class="lc-traffic-th-actions">Actions</th>
                         <th>Agent</th>
+                        <th>Landed at</th>
                         <th>Time on site</th>
                         <th>Current page</th>
                         <th>Device</th>
@@ -97,7 +98,7 @@ require __DIR__ . '/includes/header.php';
                 </thead>
                 <tbody id="lc-traffic-body">
                     <tr class="lc-traffic-loading-row">
-                        <td colspan="9">
+                        <td colspan="10">
                             <span class="lc-traffic-loading-inner">
                                 <span class="lc-traffic-spinner" aria-hidden="true"></span>
                                 Loading traffic…

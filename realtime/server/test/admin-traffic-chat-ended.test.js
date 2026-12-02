@@ -34,9 +34,10 @@ function page(tab, rows) {
     frozenSiteTime: {},
     bodyEl: { dataset: {} },
     paints: 0,
+    window: {},
   };
   vm.createContext(ctx);
-  vm.runInContext(['visitorKey', 'rowMatchesFrame', 'rowTimeSeconds', 'stampVisitTimer', 'rowHasOpenChat',
+  vm.runInContext(['visitorKey', 'rowMatchesFrame', 'rowTimeSeconds', 'stampVisitTimer', 'rowHasOpenChat', 'landedFromClock',
     'trafficActivityLabel', 'applyChatEndedLocally', 'applyTrafficChangedLocally'].map(extractFn).join('\n')
     + ';function paintPage() { paints++; } this.apply = applyChatEndedLocally;'
     + 'this.frame = applyTrafficChangedLocally; this.secs = rowTimeSeconds;', ctx);
@@ -141,6 +142,35 @@ test('return as a new visit is a new row; the old visit stays Left with its froz
   await new Promise(function (r) { setTimeout(r, 1100); });
   assert.equal(ctx.secs(old), 130, 'old visit stays frozen');
   assert.ok(ctx.secs(fresh) >= 1, 'new visit ticks from 0');
+});
+
+test('landed at: a new visit row gets its own landing time, the left visit keeps its own', function () {
+  const oldLanded = '2026-12-02T09:00:00.000Z';
+  const ctx = page('all', [browsing({ visit_key: '5-1000', landed_at: oldLanded })]);
+  ctx.frame({ visitor_uid: 'u5', visitor_id: 5, visit_key: '5-1000', presence: 'left', time_on_pages_seconds: 130 });
+  ctx.frame({ visitor_uid: 'u5', visitor_id: 5, visit_key: '5-2000', presence: 'browsing', time_on_pages_seconds: 4 });
+  const [fresh, old] = ctx.allVisitors;
+  assert.equal(old.landed_at, oldLanded);
+  assert.ok(Math.abs(Date.parse(fresh.landed_at) - (Date.now() - 4000)) < 2000);
+});
+
+test('landed at: a page hop in the same visit keeps the API landing time', function () {
+  const landed = new Date(Date.now() - 140 * 1000).toISOString();
+  const ctx = page('all', [browsing({ visit_key: '5-1000', landed_at: landed })]);
+  ctx.frame({ visitor_uid: 'u5', visitor_id: 5, visit_key: '5-1000', presence: 'browsing', page_path: '/b', time_on_pages_seconds: 140 });
+  assert.equal(ctx.allVisitors[0].landed_at, landed);
+});
+
+test('landed at cell shows the full time, or a dash when unknown', function () {
+  const escSrc = fs.readFileSync(path.join(ROOT, 'assets/js/admin-traffic/01-admin-traffic.js'), 'utf8');
+  const escFn = escSrc.slice(escSrc.indexOf('function esc('), escSrc.indexOf('function countryCodeFromRow('));
+  const ctx = {
+    window: { LCTime: { toIso: function (s) { return new Date(s).toISOString(); }, formatClock: function () { return '02 Dec 2026, 6:10:05 AM'; } } },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(escFn + extractFn('landedCell') + ';this.cell = landedCell;', ctx);
+  assert.match(ctx.cell({ landed_at: '2026-12-02T11:10:05.000Z' }), /data-timestamp="2026-12-02T11:10:05\.000Z">02 Dec 2026, 6:10:05 AM</);
+  assert.match(ctx.cell({}), /lc-traffic-muted/);
 });
 
 test('same visit (reload) updates the same row', function () {

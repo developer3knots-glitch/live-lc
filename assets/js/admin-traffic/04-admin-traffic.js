@@ -96,7 +96,7 @@
             })
             .catch(function () {
                 if (bodyEl && !bodyEl.querySelector('tr[data-status]')) {
-                    bodyEl.innerHTML = '<tr><td colspan="9">Could not load traffic. Retrying…</td></tr>';
+                    bodyEl.innerHTML = '<tr><td colspan="10">Could not load traffic. Retrying…</td></tr>';
                     bodyEl.dataset.paintKey = '';
                 }
             })
@@ -275,6 +275,14 @@
             || (activeTab === 'left' && status === 'left');
         if (idx >= 0) {
             var merged = Object.assign({}, existing, patch);
+            if (!isNaN(clock) && status !== 'left' && !merged.visitor_left) {
+                // A return visit restarts the clock, so the old landing time no longer applies.
+                var implied = landedFromClock(clock);
+                var known = Date.parse(merged.landed_at || '');
+                if (isNaN(known) || Math.abs(known - Date.parse(implied)) > 120000) {
+                    merged.landed_at = implied;
+                }
+            }
             if (!isNaN(clock)) {
                 delete merged._timeBase;
                 delete merged._timeAt;
@@ -290,6 +298,7 @@
                 allVisitors.splice(idx, 1);
             }
         } else if (tabOk && status !== 'left') {
+            if (!patch.landed_at && !isNaN(clock)) patch.landed_at = landedFromClock(clock);
             stampVisitTimer(patch);
             allVisitors.unshift(patch);
             if (activeTab === 'all') seenOnSite[visitorKey(patch)] = patch;

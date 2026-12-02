@@ -11,6 +11,7 @@ window.LC_POLL_DISABLED = true; /* agent-poll hard-off Ã¢â‚¬â€ pure W
 window.LC_ATTACHMENT_LIMITS = <?= json_encode(lc_attachment_public_config()) ?>;
 window.LC_REALTIME = <?= json_encode(function_exists('lc_realtime_client_config') ? lc_realtime_client_config() : ['mode' => 'poll', 'wsUrl' => '', 'backupPollMs' => 15000]) ?>;
 window.LC_ADMIN_TIMEZONE = <?= json_encode(function_exists('lc_account_timezone') ? lc_account_timezone(lc_current_account_id()) : 'UTC') ?>;
+window.LC_ADMIN_FULL_TIME = true;
 window.LC_NOTIFY_SOUNDS = <?= json_encode(function_exists('lc_notify_sound_map') ? lc_notify_sound_map(lc_current_account_id()) : new stdClass(), JSON_UNESCAPED_SLASHES) ?>;
 window.LC_NOTIFY_ENABLED = <?= json_encode(function_exists('lc_notify_enabled_map') ? lc_notify_enabled_map(lc_current_account_id()) : new stdClass(), JSON_UNESCAPED_SLASHES) ?>;
 window.LCNotifyEnabled = function (eventName) {
@@ -29,7 +30,7 @@ window.LC_CMDK_NAV = <?= json_encode(array_map(static function (array $item): ar
 }, $navItems ?? []), JSON_UNESCAPED_SLASHES) ?>;
 </script>
 <script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/lc-emoji.js?v=2"></script>
-<script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/lc-time.js?v=43"></script>
+<script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/lc-time.js?v=44"></script>
 <script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/lc-notify-sound.js?v=46"></script>
 <script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/lc-tab-notify.js?v=42"></script>
 <script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/lc-realtime.js?v=19"></script>
@@ -42,7 +43,7 @@ if (!empty($extraScript)) {
 }
 foreach ($footerScripts as $scriptFile):
 ?>
-<script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/<?= lc_sanitize($scriptFile) ?>?v=326"></script>
+<script src="<?= htmlspecialchars(lc_base_url(), ENT_QUOTES, 'UTF-8') ?>/assets/js/<?= lc_sanitize($scriptFile) ?>?v=327"></script>
 <?php endforeach; ?>
 </body>
 </html>

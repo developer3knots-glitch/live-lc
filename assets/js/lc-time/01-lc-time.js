@@ -8,6 +8,8 @@
 
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var fixedTimezone = (typeof global.LC_ADMIN_TIMEZONE === 'string' && global.LC_ADMIN_TIMEZONE) ? global.LC_ADMIN_TIMEZONE : '';
+    // Admin pages: "x ago" labels show the full date and time instead (relative goes to the tooltip).
+    var fullTimeOnly = global.LC_ADMIN_FULL_TIME === true;
     var registry = new Set();
     var tickTimer = null;
     var scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
@@ -125,6 +127,10 @@
     }
 
     function formatRelative(value) {
+        return fullTimeOnly ? formatClock(value) : relativeLabel(value);
+    }
+
+    function relativeLabel(value) {
         var date = parseTimestamp(value);
         if (!date) {
             return '';
@@ -169,6 +175,20 @@
         return date.toLocaleTimeString([], opts);
     }
 
+    /** [year, month, day] of a moment in the admin timezone (else this device's). */
+    function calendarDay(date) {
+        if (fixedTimezone) {
+            try {
+                var key = date.toLocaleDateString('en-CA', { timeZone: fixedTimezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+                var m = /(\d{4})-(\d{2})-(\d{2})/.exec(key);
+                if (m) {
+                    return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];
+                }
+            } catch (e) {}
+        }
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()];
+    }
+
     function formatDateLabel(value) {
         var parsed = parseTimestamp(value);
         if (!parsed) {
@@ -176,9 +196,9 @@
         }
         var date = toViewer(parsed);
         var now = new Date();
-        var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        var msgDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-        var diff = Math.floor((today - msgDay) / 86400000);
+        var today = calendarDay(now);
+        var msgDay = calendarDay(date);
+        var diff = Math.round((Date.UTC(today[0], today[1] - 1, today[2]) - Date.UTC(msgDay[0], msgDay[1] - 1, msgDay[2])) / 86400000);
         if (diff === 0) {
             return 'Today';
         }
@@ -188,7 +208,7 @@
         var opts = {
             month: 'short',
             day: 'numeric',
-            year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+            year: msgDay[0] !== today[0] ? 'numeric' : undefined
         };
         if (fixedTimezone) { opts.timeZone = fixedTimezone; }
         return date.toLocaleDateString([], opts);
@@ -208,6 +228,12 @@
             el.textContent = formatLocalTime(ts);
         } else {
             el.textContent = formatRelative(ts);
+        }
+        if (fullTimeOnly && mode !== 'local-time') {
+            var ago = relativeLabel(ts);
+            if (el.getAttribute('title') !== ago) {
+                el.setAttribute('title', ago);
+            }
         }
     }
 

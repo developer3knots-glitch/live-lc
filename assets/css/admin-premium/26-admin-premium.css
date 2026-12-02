@@ -189,3 +189,10 @@
     font-size: 0.84rem;
     color: #334155;
 }
+
+.lc-traffic-landed {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8rem;
+    color: #475569;
+    white-space: nowrap;
+}

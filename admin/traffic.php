@@ -91,6 +91,7 @@ require __DIR__ . '/includes/header.php';
                         <th>Country</th>
                         <th class="lc-traffic-th-actions">Actions</th>
                         <th>Agent</th>
+                        <th>Landed at</th>
                         <th>Time on site</th>
                         <th>Current page</th>
                         <th>Device</th>
@@ -98,7 +99,7 @@ require __DIR__ . '/includes/header.php';
                 </thead>
                 <tbody id="lc-traffic-body">
                     <tr class="lc-traffic-loading-row">
-                        <td colspan="9">
+                        <td colspan="10">
                             <span class="lc-traffic-loading-inner">
                                 <span class="lc-traffic-spinner" aria-hidden="true"></span>
                                 Loading traffic…
@@ -195,6 +196,7 @@ require __DIR__ . '/includes/header.php';
                         <div class="lc-details-kv" data-rail-field="last_seen"><dt>Last seen</dt><dd class="lc-details-copyline"><span id="lc-traffic-meta-seen">-</span><button type="button" class="lc-meta-copy" data-copy-target="lc-traffic-meta-seen" aria-label="Copy last seen" hidden><i class="ti ti-copy"></i></button></dd></div>
                         <div class="lc-details-kv" data-rail-field="came_from"><dt>Came from</dt><dd class="lc-details-copyline"><span id="lc-traffic-meta-from">-</span><button type="button" class="lc-meta-copy" data-copy-target="lc-traffic-meta-from" aria-label="Copy came from" hidden><i class="ti ti-copy"></i></button></dd></div>
                         <div class="lc-details-kv" id="lc-traffic-meta-gclid-row" data-rail-field="gclid" hidden><dt>GCLID</dt><dd class="lc-details-copyline"><span id="lc-traffic-meta-gclid">-</span><button type="button" class="lc-meta-copy" data-copy-target="lc-traffic-meta-gclid" aria-label="Copy GCLID" hidden><i class="ti ti-copy"></i></button></dd></div>
+                        <div class="lc-details-kv" data-rail-field="landed_at"><dt>Landed at</dt><dd><span id="lc-traffic-meta-landed">-</span></dd></div>
                         <div class="lc-details-kv" data-rail-field="time_on_site"><dt>Time on site</dt><dd class="lc-details-copyline"><span id="lc-traffic-meta-time">-</span><button type="button" class="lc-meta-copy" data-copy-target="lc-traffic-meta-time" aria-label="Copy time on site" hidden><i class="ti ti-copy"></i></button></dd></div>
                         <div class="lc-details-kv" data-rail-field="current_page"><dt>Current page</dt><dd class="lc-details-copyline"><span id="lc-traffic-meta-page">-</span><button type="button" class="lc-meta-copy" data-copy-target="lc-traffic-meta-page" aria-label="Copy current page" hidden><i class="ti ti-copy"></i></button></dd></div>
                         <div class="lc-details-kv" data-rail-field="groups"><dt>Group</dt><dd class="lc-details-copyline"><span id="lc-traffic-meta-group">-</span><button type="button" class="lc-meta-copy" data-copy-target="lc-traffic-meta-group" aria-label="Copy group" hidden><i class="ti ti-copy"></i></button></dd></div>

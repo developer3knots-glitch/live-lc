@@ -37,6 +37,7 @@
             row.activity_label || '',
             row.agent_name || '',
             String(row.agent_id || ''),
+            String(row.landed_at || ''),
             String(row.conversation_id || ''),
             (row.is_supervising || supervisingIds[parseInt(row.conversation_id, 10) || 0]) ? '1' : '0',
             row.ip_blocked ? '1' : '0',
@@ -98,6 +99,7 @@
                     '<td>' + countryLabel(row) + '</td>' +
                     '<td class="lc-traffic-td-actions">' + actionCell(row) + '</td>' +
                     '<td>' + agentCell(row.agent_name) + '</td>' +
+                    '<td>' + landedCell(row) + '</td>' +
                     '<td><span class="lc-traffic-time" data-visit-key="' + esc(visitorKey(row)) + '">' + esc(time) + '</span></td>' +
                     '<td>' + pageCell(row) + '</td>' +
                     '<td>' + deviceCell(row) + '</td>' +
@@ -105,6 +107,19 @@
             );
         }).join('');
         bodyEl.dataset.paintKey = paintKey;
+    }
+
+    /** When this visit landed on the site, full time in the admin timezone. */
+    function landedCell(row) {
+        var iso = row.landed_at && window.LCTime ? window.LCTime.toIso(row.landed_at) : '';
+        if (!iso) return '<span class="lc-traffic-muted">—</span>';
+        return '<span class="lc-traffic-landed" data-timestamp="' + esc(iso) + '">' + esc(window.LCTime.formatClock(iso)) + '</span>';
+    }
+
+    /** Landing time implied by a running visit clock (live frames don't carry landed_at). */
+    function landedFromClock(seconds) {
+        var now = window.LCTime && window.LCTime.nowMs ? window.LCTime.nowMs() : Date.now();
+        return new Date(now - Math.max(0, seconds) * 1000).toISOString();
     }
 
     /** Path in the chip (the domain alone hid which page it was), site below, full URL opens in a new tab. */

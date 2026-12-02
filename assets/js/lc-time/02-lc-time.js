@@ -101,6 +101,7 @@
         nowIso: nowIso,
         setClockOffset: setClockOffset,
         formatRelative: formatRelative,
+        formatAgo: relativeLabel,
         formatAbsolute: formatAbsolute,
         formatClock: formatClock,
         formatLocalTime: formatLocalTime,
