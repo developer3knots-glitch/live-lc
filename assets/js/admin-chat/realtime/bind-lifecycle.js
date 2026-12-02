@@ -3,6 +3,7 @@
  */
     function bindAgentRtLifecycle(realtimeClient) {
 realtimeClient.on('connected', function () {
+            presenceGateNoteConnected();
             resetPollTimers();
             // Re-join open conversation after reconnect
             if (selectedId) syncRealtimeConversationChannel(selectedId);

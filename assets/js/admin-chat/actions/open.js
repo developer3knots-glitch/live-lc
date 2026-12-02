@@ -73,6 +73,7 @@
         agentSawWidgetOpen = null;
         syncRealtimeConversationChannel(id);
         if (seedPresence) setVisitorPresenceBadge(seedPresence, { source: 'ws', force: true });
+        else presenceHeaderFallback(id);
         lastMsgId = 0;
         needsFullHistory = true;
         stickToBottom = true;

@@ -32,6 +32,8 @@ function makeDesk(opts) {
   const handlers = {};
   const ctx = {
     console: console,
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
     window: {
       LCNotifyLeft: function () {},
       // Server-synced clock (lc-time.js): message times are compared against this, not the admin PC.
@@ -45,7 +47,7 @@ function makeDesk(opts) {
     __adminSkew: opts.adminSkew || 0,
     realtimeClient: {
       on: function (evt, fn) { handlers[evt] = fn; },
-      isConnected: function () { return true; },
+      isConnected: function () { return !opts.gateClosed || !!ctx.__wsUp; },
     },
   };
   vm.createContext(ctx);
@@ -61,6 +63,8 @@ function makeDesk(opts) {
     'function scrollMessagesToBottom() {}',
     SOURCE,
     'bindAgentRtPresence(realtimeClient);',
+    // Most tests model a desk that is already settled; gate tests pass gateClosed.
+    opts.gateClosed ? '' : 'openPresenceGate();',
   ].join('\n'), ctx, { filename: 'admin-chat-presence.js' });
 
   const desk = {
@@ -214,6 +218,36 @@ for (const skew of [0, 5 * MIN, -5 * MIN]) {
     // Header stays blank until the first WS frame (WS owns live status); never Active.
     assert.ok(seen.every(function (s) { return s.indexOf('active') === -1; }), JSON.stringify(seen));
     assert.equal(seen[seen.length - 1], 'away/away');
+  });
+
+  test('admin clock ' + (skew / MIN) + ' min: page load with a stale DB status shows nothing until the live one, then only that', function () {
+    const desk = makeDesk({ adminSkew: skew, gateClosed: true });
+    const cid = 703;
+    const t = Date.now();
+    const seen = [];
+    desk.loadList([row(cid, active(t - 60000))]);
+    desk.open(cid);
+    seen.push(desk.headerStatus());
+    // First poll lands before the socket is up — the old code painted this stale Active.
+    desk.ctx.applyPolledVisitorPresence(desk.ctx.lastConversations[0]);
+    seen.push(desk.headerStatus());
+    desk.ctx.__wsUp = true;
+    desk.ws(cid, away(t));
+    seen.push(desk.headerStatus());
+    desk.ctx.openPresenceGate();
+    seen.push(desk.headerStatus());
+    assert.deepEqual(seen, ['', '', 'away', 'away']);
+    assert.equal(desk.listStatus(cid), 'away');
+  });
+
+  test('admin clock ' + (skew / MIN) + ' min: no live frame at all → the stored status shows once the gate opens', function () {
+    const desk = makeDesk({ adminSkew: skew, gateClosed: true });
+    const cid = 704;
+    desk.loadList([row(cid, minimized(Date.now()))]);
+    desk.open(cid);
+    assert.equal(desk.headerStatus(), '');
+    desk.ctx.openPresenceGate();
+    assertBoth(desk, cid, 'minimized', 'after gate');
   });
 
   test('admin clock ' + (skew / MIN) + ' min: a fresh visitor message still clears Left', function () {

@@ -44,10 +44,12 @@
             var isOtherAgentActive = status === 'active' && parseInt(c.agent_id || 0, 10) > 0 && parseInt(c.agent_id || 0, 10) !== myAgentId;
             var eng = status !== 'closed' ? normalizeVisitorPresence(c.visitor_presence) : null;
             if (eng && status !== 'waiting') {
-                var engLabel = eng.status === 'minimized' ? 'Minimized'
-                    : (eng.status === 'away' ? 'Tab'
-                    : (eng.status === 'left' ? 'Left site' : 'Active'));
-                html += '<span class="lc-badge lc-badge-presence is-' + esc(eng.status) + '">' + esc(engLabel) + '</span>';
+                if (!presenceGateOpen && !wsPresenceByCid[cidNum]) {
+                    presenceGateStart();
+                    html += '<span class="lc-badge lc-badge-presence is-pending" aria-label="Checking visitor status"></span>';
+                } else {
+                    html += '<span class="lc-badge lc-badge-presence is-' + esc(eng.status) + '">' + esc(presencePillLabel(eng.status)) + '</span>';
+                }
             }
             if (status === 'waiting') {
                 html += '<span class="lc-badge lc-badge-waiting">Incoming</span>';

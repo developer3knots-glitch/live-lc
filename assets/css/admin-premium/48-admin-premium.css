@@ -112,6 +112,23 @@
     text-transform: uppercase;
     letter-spacing: 0.02em;
     font-weight: 700;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+/* Live status not confirmed yet: neutral shimmer, same footprint as a pill. */
+.lc-badge-presence.is-pending {
+    min-width: 3.25rem;
+    min-height: 1.1rem;
+    color: transparent;
+    background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+    background-size: 200% 100%;
+    animation: lc-presence-pending 1.2s ease-in-out infinite;
+}
+@keyframes lc-presence-pending {
+    0% { background-position: 100% 0; }
+    100% { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .lc-badge-presence.is-pending { animation: none; }
 }
 .lc-badge-presence.is-active,
 .lc-badge-presence.is-onchat {

@@ -15,9 +15,17 @@
 
     function initAgentRealtime() {
         var cfg = window.LC_REALTIME || {};
-        if (cfg.mode !== 'ws' || !cfg.wsUrl || !window.LCRealtime) return;
+        // No live status coming: show the stored one right away.
+        if (cfg.mode !== 'ws' || !cfg.wsUrl || !window.LCRealtime) {
+            openPresenceGate();
+            return;
+        }
+        presenceGateStart();
         fetchAgentRealtimeToken().then(function (token) {
-            if (!token) return;
+            if (!token) {
+                openPresenceGate();
+                return;
+            }
             if (realtimeClient && realtimeClient.disconnect) {
                 realtimeClient.disconnect();
             }

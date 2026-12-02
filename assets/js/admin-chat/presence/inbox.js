@@ -1,6 +1,80 @@
 /**
  * admin-chat/10-presence-inbox.js — Presence inbox merge / apply
  */
+    /**
+     * Presence gate. The inbox list and the DB lag the visitor's live status, which
+     * only travels over WS. Until the desk's socket has authed and Node's replay of
+     * the latest status per chat has landed, pills render as a neutral placeholder
+     * and the header stays hidden — one paint with the real status, no flicker.
+     * A WS frame for a chat reveals that chat at once; the rest open together.
+     */
+    var PRESENCE_GATE_SETTLE_MS = 600;
+    var PRESENCE_GATE_MAX_MS = 3000;
+    var PRESENCE_HEADER_FALLBACK_MS = 1500;
+    var presenceGateOpen = false;
+    var presenceGateTimer = null;
+
+    function presenceGateStart() {
+        if (presenceGateOpen || presenceGateTimer) return;
+        presenceGateTimer = setTimeout(openPresenceGate, PRESENCE_GATE_MAX_MS);
+    }
+
+    /** Socket authed: Node sends the replay right after auth.ok. */
+    function presenceGateNoteConnected() {
+        if (presenceGateOpen) return;
+        if (presenceGateTimer) clearTimeout(presenceGateTimer);
+        presenceGateTimer = setTimeout(openPresenceGate, PRESENCE_GATE_SETTLE_MS);
+    }
+
+    function presencePillLabel(status) {
+        return status === 'minimized' ? 'Minimized'
+            : (status === 'away' ? 'Tab'
+            : (status === 'left' ? 'Left site' : 'Active'));
+    }
+
+    function openPresenceGate() {
+        if (presenceGateOpen) return;
+        presenceGateOpen = true;
+        if (presenceGateTimer) clearTimeout(presenceGateTimer);
+        presenceGateTimer = null;
+        if (listEl) {
+            listEl.querySelectorAll('.lc-badge-presence.is-pending').forEach(function (pill) {
+                var item = pill.closest ? pill.closest('.lc-chat-item') : null;
+                var cid = item ? (parseInt(item.getAttribute('data-id'), 10) || 0) : 0;
+                var row = null;
+                for (var i = 0; i < (lastConversations || []).length; i++) {
+                    if ((parseInt(lastConversations[i].id, 10) || 0) === cid) { row = lastConversations[i]; break; }
+                }
+                var p = row ? normalizeVisitorPresence(row.visitor_presence) : null;
+                if (!p) {
+                    pill.remove();
+                    return;
+                }
+                pill.className = 'lc-badge lc-badge-presence is-' + p.status;
+                pill.textContent = presencePillLabel(p.status);
+                pill.removeAttribute('aria-label');
+            });
+        }
+        if (selectedId) presenceHeaderFromRow(selectedId);
+    }
+
+    /** No live frame for the open chat: show the stored status (kept in sync by Node). */
+    function presenceHeaderFromRow(cid) {
+        if (!presenceGateOpen || selectedId !== cid || livePresenceSource === 'ws' || lastPresenceStatusKey) return;
+        for (var i = 0; i < (lastConversations || []).length; i++) {
+            if ((parseInt(lastConversations[i].id, 10) || 0) !== cid) continue;
+            if (lastConversations[i].visitor_presence) {
+                setVisitorPresenceBadge(lastConversations[i], { source: 'poll', force: true });
+            }
+            return;
+        }
+    }
+
+    /** Opened a chat: its staff room replays the live status; fall back to the stored one. */
+    function presenceHeaderFallback(cid) {
+        setTimeout(function () { presenceHeaderFromRow(cid); }, PRESENCE_HEADER_FALLBACK_MS);
+    }
+
     function mergeFresherVisitorPresence(rows, previous) {
         var local = {};
         (previous || []).forEach(function (row) {
@@ -121,12 +195,11 @@
             if (foot) {
                 var old = foot.querySelector('.lc-badge-presence, .lc-badge-active, .lc-badge-waiting, .lc-badge-closed');
                 var badgeCls = 'lc-badge lc-badge-presence is-' + presence.status;
-                var label = presence.status === 'minimized' ? 'Minimized'
-                    : (presence.status === 'away' ? 'Tab'
-                    : (presence.status === 'left' ? 'Left site' : 'Active'));
+                var label = presencePillLabel(presence.status);
                 if (old) {
                     old.className = badgeCls;
                     old.textContent = label;
+                    old.removeAttribute('aria-label');
                 } else {
                     foot.insertAdjacentHTML('afterbegin', '<span class="' + badgeCls + '">' + esc(label) + '</span>');
                 }
@@ -172,7 +245,7 @@
     }
 
     function applyPolledVisitorPresence(conv) {
-        if (!conv) return;
+        if (!conv || !presenceGateOpen) return;
         var presence = normalizeVisitorPresence(conv.visitor_presence);
         if (!presence) {
             setVisitorPresenceBadge(conv, { source: 'poll' });
