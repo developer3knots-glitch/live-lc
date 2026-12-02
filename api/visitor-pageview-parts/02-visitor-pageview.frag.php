@@ -152,13 +152,6 @@
     $pageVisible = !isset($input['page_visible']) || (string) $input['page_visible'] !== '0';
     lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, $brandId, $pageVisible);
     $pageChanged = $pageVisible && $pageUrl !== '' && mb_substr($pageUrl, 0, 500) !== ($prevPageUrl ?? '');
-    if (!$isNewVisitor && $prevLastSeen) {
-        $prevTs = strtotime((string) $prevLastSeen . ' UTC');
-        // Quiet for 5 minutes, then a new hit: this is a new visit, not the old clock.
-        if ($prevTs !== false && (time() - $prevTs) >= 300 && function_exists('lc_mark_visitor_visit_started')) {
-            lc_mark_visitor_visit_started($visitorId);
-        }
-    }
     lc_mark_visitor_on_site($visitorId);
     if ($clientTs > 0 && function_exists('lc_note_visitor_presence_ts')) {
         lc_note_visitor_presence_ts($visitorId, $clientTs);

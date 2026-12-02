@@ -99,14 +99,20 @@ $start = row($v)['visit_started_at'];
 lc_mark_visitor_on_site($v);
 check('heartbeat keeps the visit', row($v)['visit_started_at'] === $start && history($v) === []);
 
-// Crashed tab (no leave beacon), quiet 6 minutes: old visit ends at last_seen.
-$v = visitor(900, 360, -1);
+// Quiet 10 minutes without a leave beacon (reading one page, socket blip): same visit.
+$v = visitor(1500, 600, -1);
+$start = row($v)['visit_started_at'];
+lc_mark_visitor_on_site($v);
+check('10 minutes quiet keeps the visit and its clock', row($v)['visit_started_at'] === $start && history($v) === [], json_encode(row($v)));
+
+// Crashed tab (no leave beacon), quiet 40 minutes: old visit ends at last_seen.
+$v = visitor(3000, 2400, -1);
 $seen = row($v)['last_seen'];
 lc_mark_visitor_on_site($v);
 $h = history($v);
-check('cold return archives the visit ending at last_seen', count($h) === 1 && $h[0]['ended_at'] === $seen, json_encode($h));
+check('30+ minutes quiet archives the visit ending at last_seen', count($h) === 1 && $h[0]['ended_at'] === $seen, json_encode($h));
 
-// Pageview after 5+ minutes quiet goes through lc_mark_visitor_visit_started.
+// lc_mark_visitor_visit_started (first hit of a brand-new visitor) archives anything before it.
 $v = visitor(1200, 400, 400);
 $start = row($v)['visit_started_at'];
 lc_mark_visitor_visit_started($v);
@@ -149,6 +155,22 @@ if (preg_match('/\$histStmt = \$db->prepare\("(.+?)"\);/s', $src, $m)) {
 } else {
     check('traffic history query found in api/agent-traffic.php', false);
 }
+
+// Mobile data: same browser on a new IP stays the same visitor and visit.
+require_once __DIR__ . '/../includes/security/01-part.php';
+require_once __DIR__ . '/../includes/ip-resume/01-part.php';
+$db->exec('DROP TABLE IF EXISTS visitor_ip_history');
+$db->exec('CREATE TABLE visitor_ip_history (id INT AUTO_INCREMENT PRIMARY KEY, visitor_id INT, ip_address VARCHAR(45), first_seen DATETIME, last_seen DATETIME, UNIQUE KEY (visitor_id, ip_address))');
+$v = visitor(900, 5, -1);
+$db->prepare("UPDATE visitors SET visitor_uid = 'v_mobile', ip_address = '39.45.10.20' WHERE id = ?")->execute([$v]);
+$start = row($v)['visit_started_at'];
+$bind = lc_visitor_for_current_ip(row($v), 'v_mobile', '111.88.1.2', true);
+lc_mark_visitor_on_site($v);
+$ips = $db->query('SELECT ip_address FROM visitor_ip_history WHERE visitor_id = ' . $v . ' ORDER BY ip_address')->fetchAll(PDO::FETCH_COLUMN);
+check('IP change keeps the uid and row', !$bind['rotated'] && $bind['visitor_uid'] === 'v_mobile' && (int) $bind['visitor']['id'] === $v, json_encode($bind));
+check('IP change makes the new IP current', row($v)['ip_address'] === '111.88.1.2' && row($v)['ipv4_address'] === '111.88.1.2', json_encode(row($v)));
+check('both IPs are in the history', $ips === ['111.88.1.2', '39.45.10.20'], json_encode($ips));
+check('IP change keeps the visit clock', row($v)['visit_started_at'] === $start && history($v) === []);
 
 echo $fail === 0 ? "\nall passed\n" : "\n$fail failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -230,25 +230,21 @@ test('server identity IP prefers the IPv4 it saw over the browser report', funct
   assert.equal(d.authoritative, false, 'CGNAT report is not an identity');
 });
 
-test('IP rotation uid is deterministic per (old uid, new IP) so parallel requests share one row', function () {
+test('a new IP (mobile data) keeps the same visitor and uid', function () {
   const out = php(PHP_BOOT + ` require 'includes/ip-resume/01-part.php';
     $v = ['id' => 0, 'ip_address' => '39.45.10.20'];
-    $a = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.1.2', true);
-    $b = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.1.2', true);
-    $c = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.9.9', true);
-    $d = lc_visitor_for_current_ip($v, 'v_old_2', '111.88.1.2', true);
+    $moved = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.1.2', true);
+    $again = lc_visitor_for_current_ip($v, 'v_old_1', '111.88.9.9', true);
     $same = lc_visitor_for_current_ip($v, 'v_old_1', '39.45.10.20', true);
     $v6 = lc_visitor_for_current_ip($v, 'v_old_1', '2400:adc5:1:2::5', false);
-    echo json_encode([$a, $b, $c, $d, $same, $v6]);
+    echo json_encode([$moved, $again, $same, $v6]);
   `);
-  const [a, b, c, d, same, v6] = JSON.parse(out);
-  assert.equal(a.rotated, true);
-  assert.equal(a.visitor_uid, b.visitor_uid, 'same browser + same new IP → same uid');
-  assert.notEqual(a.visitor_uid, c.visitor_uid, 'different IP → different visit');
-  assert.notEqual(a.visitor_uid, d.visitor_uid, 'different browser → different visit');
-  assert.match(a.visitor_uid, /^v_[0-9a-f]{16}_[0-9a-f]{6}$/);
-  assert.equal(same.rotated, false);
-  assert.equal(v6.rotated, false, 'non-authoritative IPv6 view never rotates');
+  const [moved, again, same, v6] = JSON.parse(out);
+  for (const r of [moved, again, same, v6]) {
+    assert.equal(r.rotated, false);
+    assert.equal(r.visitor_uid, 'v_old_1');
+    assert.ok(r.visitor, 'existing visitor row kept');
+  }
 });
 
 test('widget boots and keeps one uid when localStorage throws (cookie fallback)', function () {

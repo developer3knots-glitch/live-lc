@@ -102,13 +102,11 @@ try {
     // Lightweight presence-only pulse (minimize / tab hide / open) — skip geo & traffic.
     if ($event === 'presence' || $event === 'widget') {
         $presenceWasLeft = false;
-        $presencePrevSeen = null;
         try {
-            $presenceStmt = $db->prepare('SELECT left_site_at, last_seen FROM visitors WHERE id = ? LIMIT 1');
+            $presenceStmt = $db->prepare('SELECT left_site_at FROM visitors WHERE id = ? LIMIT 1');
             $presenceStmt->execute([$visitorId]);
             $presenceRow = $presenceStmt->fetch() ?: [];
             $presenceWasLeft = !empty($presenceRow['left_site_at']);
-            $presencePrevSeen = $presenceRow['last_seen'] ?? null;
         } catch (Throwable $e) {
         }
         if (function_exists('lc_visitor_pulse_is_stale_after_leave')
@@ -119,12 +117,6 @@ try {
                 'visitor_uid' => $visitorUid,
                 'ignored_stale' => true,
             ]);
-        }
-        if (!$isNewVisitor && $presencePrevSeen) {
-            $presencePrevTs = strtotime((string) $presencePrevSeen . ' UTC');
-            if ($presencePrevTs !== false && (time() - $presencePrevTs) >= 300 && function_exists('lc_mark_visitor_visit_started')) {
-                lc_mark_visitor_visit_started($visitorId);
-            }
         }
         lc_mark_visitor_on_site($visitorId);
         if ($isNewVisitor) {

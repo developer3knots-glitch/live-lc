@@ -81,41 +81,35 @@ function lc_visitor_for_current_ip($visitor, string $visitorUid, string $current
         return ['visitor' => $visitor, 'visitor_uid' => $visitorUid, 'rotated' => false];
     }
 
-    // Keep identity while a live chat is in progress — avoid mid-chat token wipe.
+    // Same browser on a new network (mobile data can change IP on every refresh):
+    // same visitor and same visit. The new address becomes the current one; both
+    // stay in the IP history.
     $visitorId = (int) ($visitor['id'] ?? 0);
     if ($visitorId > 0) {
         try {
-            $open = lc_db()->prepare("
-                SELECT id FROM conversations
-                WHERE visitor_id = ?
-                  AND status IN ('waiting', 'active')
-                  AND DATE(started_at) = CURDATE()
-                LIMIT 1
-            ");
-            $open->execute([$visitorId]);
-            if ($open->fetchColumn()) {
-                return ['visitor' => $visitor, 'visitor_uid' => $visitorUid, 'rotated' => false];
+            $db = lc_db();
+            $v4 = function_exists('lc_valid_public_ipv4') ? lc_valid_public_ipv4($current) : null;
+            $db->prepare('UPDATE visitors SET ip_address = ?, ipv4_address = COALESCE(?, ipv4_address) WHERE id = ?')
+                ->execute([$current, $v4, $visitorId]);
+            if (function_exists('lc_ensure_visitor_ip_history_schema')) {
+                lc_ensure_visitor_ip_history_schema();
             }
+            $hist = $db->prepare('
+                INSERT INTO visitor_ip_history (visitor_id, ip_address, first_seen, last_seen)
+                VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+                ON DUPLICATE KEY UPDATE last_seen = UTC_TIMESTAMP()
+            ');
+            $hist->execute([$visitorId, $stored]);
+            $hist->execute([$visitorId, $current]);
         } catch (Throwable $e) {
+        }
+        $visitor['ip_address'] = $current;
+        if ($v4 ?? null) {
+            $visitor['ipv4_address'] = $v4;
         }
     }
 
-    // This browser now lives under the new uid; the old row is no longer on the site.
-    if ($visitorId > 0) {
-        try {
-            lc_db()->prepare('UPDATE visitors SET left_site_at = UTC_TIMESTAMP() WHERE id = ? AND left_site_at IS NULL')
-                ->execute([$visitorId]);
-        } catch (Throwable $e) {
-        }
-    }
-
-    // New public IP → new visitor identity. Never merge two IPs into one row.
-    // Derived from (old uid, new IP) so parallel requests from this browser
-    // (pageview + ping + init) land on the same row instead of minting twins.
-    $newUid = 'v_' . substr(hash('sha256', 'lc-rotate|' . $visitorUid . '|' . $current), 0, 16)
-        . '_' . substr(hash('crc32b', $current), 0, 6);
-
-    return ['visitor' => null, 'visitor_uid' => $newUid, 'rotated' => true];
+    return ['visitor' => $visitor, 'visitor_uid' => $visitorUid, 'rotated' => false];
 }
 
 function lc_ensure_visitor_uid_schema(): void

@@ -115,23 +115,6 @@
         }
     }
 
-    $visitBursts = [];
-    if (function_exists('lc_traffic_current_visit_bursts')) {
-        $longVisitIds = [];
-        foreach ($rows as $row) {
-            if (!empty($row['archived_visit_id'])) {
-                continue;
-            }
-            $vid = (int) ($row['visitor_id'] ?? 0);
-            $startedRaw = trim((string) ($row['visit_started_at'] ?? ''));
-            $startedTs = $startedRaw !== '' ? strtotime($startedRaw . ' UTC') : false;
-            if ($vid > 0 && $startedTs !== false && (time() - $startedTs) > 1200) {
-                $longVisitIds[] = $vid;
-            }
-        }
-        $visitBursts = lc_traffic_current_visit_bursts($longVisitIds);
-    }
-
     $greetingByBrand = [];
     if (function_exists('lc_ensure_brand_widget_columns')) {
         lc_ensure_brand_widget_columns();

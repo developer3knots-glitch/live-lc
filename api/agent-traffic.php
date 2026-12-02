@@ -348,23 +348,6 @@ try {
         }
     }
 
-    $visitBursts = [];
-    if (function_exists('lc_traffic_current_visit_bursts')) {
-        $longVisitIds = [];
-        foreach ($rows as $row) {
-            if (!empty($row['archived_visit_id'])) {
-                continue;
-            }
-            $vid = (int) ($row['visitor_id'] ?? 0);
-            $startedRaw = trim((string) ($row['visit_started_at'] ?? ''));
-            $startedTs = $startedRaw !== '' ? strtotime($startedRaw . ' UTC') : false;
-            if ($vid > 0 && $startedTs !== false && (time() - $startedTs) > 1200) {
-                $longVisitIds[] = $vid;
-            }
-        }
-        $visitBursts = lc_traffic_current_visit_bursts($longVisitIds);
-    }
-
     $greetingByBrand = [];
     if (function_exists('lc_ensure_brand_widget_columns')) {
         lc_ensure_brand_widget_columns();
@@ -481,38 +464,10 @@ try {
             }
         }
         $archivedVisitId = (int) ($row['archived_visit_id'] ?? 0);
-        if ($startedTs !== false && $archivedVisitId > 0) {
+        // Read-only: the visit start only moves on the visitor's own events
+        // (lc_mark_visitor_on_site), so a Traffic reload never resets the clock.
+        if ($startedTs !== false) {
             $timeSec = max(0, $endTs - $startedTs);
-        } elseif ($startedTs !== false) {
-            $visitorIdForBurst = (int) ($row['visitor_id'] ?? 0);
-            if ($visitorIdForBurst > 0 && isset($visitBursts[$visitorIdForBurst]) && $visitBursts[$visitorIdForBurst] > $startedTs + 300) {
-                $startedTs = $visitBursts[$visitorIdForBurst];
-                try {
-                    $db->prepare('UPDATE visitors SET visit_started_at = ? WHERE id = ?')
-                        ->execute([gmdate('Y-m-d H:i:s', $startedTs), $visitorIdForBurst]);
-                } catch (Throwable $e) {
-                }
-            }
-            $timeSec = max(0, $endTs - $startedTs);
-            // Hung tabs can pulse for a day without ever sending Left. Cap the
-            // browsing clock and rewrite visit_started so Traffic is not stuck
-            // on "20h" forever.
-            if ($status === 'browsing' && $timeSec > 21600) {
-                $freshStart = isset($visitBursts[$visitorIdForBurst])
-                    ? (int) $visitBursts[$visitorIdForBurst]
-                    : max($startedTs, $endTs - max(60, $since));
-                if ($freshStart > $startedTs + 300) {
-                    $startedTs = $freshStart;
-                    $timeSec = max(0, $endTs - $startedTs);
-                    try {
-                        $db->prepare('UPDATE visitors SET visit_started_at = ? WHERE id = ?')
-                            ->execute([gmdate('Y-m-d H:i:s', $startedTs), $visitorIdForBurst]);
-                    } catch (Throwable $e) {
-                    }
-                } else {
-                    $timeSec = 21600;
-                }
-            }
         } else {
             $timeSec = $onSite ? $openPage : 0;
         }

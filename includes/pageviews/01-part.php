@@ -148,49 +148,6 @@ function lc_traffic_visit_clock(int $visitorId): array
     return $out;
 }
 
-function lc_traffic_current_visit_bursts(array $visitorIds): array
-{
-    $visitorIds = array_values(array_unique(array_filter(array_map('intval', $visitorIds))));
-    if (!$visitorIds) {
-        return [];
-    }
-    lc_ensure_page_views_schema();
-    $marks = implode(',', array_fill(0, count($visitorIds), '?'));
-    try {
-        $stmt = lc_db()->prepare("
-            SELECT visitor_id,
-                   MIN(CASE WHEN visited_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 20 MINUTE) THEN visited_at END) AS burst,
-                   MAX(CASE WHEN visited_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 20 MINUTE) THEN visited_at END) AS older
-            FROM visitor_page_views
-            WHERE visitor_id IN ({$marks})
-            GROUP BY visitor_id
-        ");
-        $stmt->execute($visitorIds);
-    } catch (Throwable $e) {
-        return [];
-    }
-    $out = [];
-    foreach ($stmt->fetchAll() as $hit) {
-        $id = (int) ($hit['visitor_id'] ?? 0);
-        $burstRaw = trim((string) ($hit['burst'] ?? ''));
-        if ($id < 1 || $burstRaw === '') {
-            continue;
-        }
-        $burstTs = strtotime($burstRaw . ' UTC');
-        if ($burstTs === false) {
-            continue;
-        }
-        $olderRaw = trim((string) ($hit['older'] ?? ''));
-        $olderTs = $olderRaw !== '' ? strtotime($olderRaw . ' UTC') : false;
-        if ($olderTs !== false && ($burstTs - $olderTs) < 300) {
-            continue;
-        }
-        $out[$id] = $burstTs;
-    }
-
-    return $out;
-}
-
 function lc_mark_visitor_on_site(int $visitorId): void
 {
     if ($visitorId < 1) {
@@ -202,8 +159,9 @@ function lc_mark_visitor_on_site(int $visitorId): void
         // A reload / slow page hop sets Left and comes back within seconds: keep
         // the visit clock. Back after a minute (or from another device) is a new
         // visit and the clock starts at 0.
-        // Also reset when last_seen went cold for 5+ minutes without a leave
-        // beacon (hung tab / crash) — that used to leave "Time on site" at 20h.
+        // No leave beacon (phone killed the tab, crash): a new visit only after
+        // 30 minutes of silence — the same idle rule as includes/visits.php.
+        // last_seen stays fresh from Node's 60 s alive report while connected.
         lc_db()->prepare('
             UPDATE visitors
             SET visit_started_at = IF(
@@ -214,7 +172,7 @@ function lc_mark_visitor_on_site(int $visitorId): void
                     )
                     OR (
                         last_seen IS NOT NULL
-                        AND last_seen < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 300 SECOND)
+                        AND last_seen < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1800 SECOND)
                     ),
                     UTC_TIMESTAMP(),
                     visit_started_at
