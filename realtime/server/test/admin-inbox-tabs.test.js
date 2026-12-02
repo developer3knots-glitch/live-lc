@@ -4,7 +4,7 @@
  * Tab membership (All / Unassigned / My chats). Loads the real inbox/filter.js,
  * inbox/paint.js and inbox/order.js.
  *
- * All:        waiting + mine + explicitly supervised + (admin) other agents' active
+ * All:        waiting (on-site) + mine/supervised/admin active (even LEFT SITE)
  *             + closed while the visitor is still on the site.
  * Unassigned: status waiting only.
  * My chats:   my active chats only.
@@ -60,6 +60,24 @@ const ids = (ctx, tab) => {
 
 test('agent: All = waiting, mine, supervised, closed still on site', () => {
   assert.deepEqual(ids(load(), 'all'), [1, 2, 4, 6]);
+});
+
+test('All keeps my active chat after visitor LEFT SITE', () => {
+  const ctx = load({ currentTab: 'all' });
+  const leftMine = {
+    id: 22,
+    status: 'active',
+    agent_id: 3,
+    visitor_presence: { status: 'left', left_site: true },
+  };
+  const closedLeft = {
+    id: 23,
+    status: 'closed',
+    agent_id: 0,
+    visitor_presence: { status: 'left', left_site: true },
+  };
+  const out = Array.from(ctx.filterConversations([leftMine, closedLeft]), (c) => c.id);
+  assert.deepEqual(out, [22]);
 });
 
 test('admin: All also lists every other active chat (incl. orphaned)', () => {

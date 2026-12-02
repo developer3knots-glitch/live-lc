@@ -1,9 +1,10 @@
 /**
  * admin-chat/inbox/filter.js — Single source of truth for tab membership.
  *
- * All: only chats whose visitor is still on-site browsing —
- *      waiting / active / closed-still-browsing. Left / not-browsing never listed.
- * My chats (active): mine only.
+ * All: live work stays listed even after Left site —
+ *      waiting (on-site only) / active (mine / supervised / admin) /
+ *      closed-still-browsing. Closed+left never listed.
+ * My chats (active): mine only (LEFT SITE still listed — chat is not closed).
  * Unassigned (waiting): status waiting only — the "N incoming" badge counts the same.
  *
  * Live browsing rows are never purged from memory on presence flicker.
@@ -67,12 +68,13 @@
             return conversationIsUnassigned(c);
         }
         if (tab === 'all') {
-            // Not browsing / left website → never on All.
-            if (!inboxVisitorStillBrowsing(c)) return false;
-            if (status === 'waiting') return true;
+            // Active work stays on All even after LEFT SITE (chat is still open).
             if (status === 'active') {
                 return conversationAssignedToMe(c) || otherActiveVisibleOnAll(c);
             }
+            // Waiting + closed: only while visitor is still on site.
+            if (!inboxVisitorStillBrowsing(c)) return false;
+            if (status === 'waiting') return true;
             if (status !== 'closed') return true;
             return closedRowStillBrowsing(c);
         }
@@ -88,8 +90,9 @@
         var id = parseInt(c.id, 10) || 0;
         if (selectedId && id === selectedId) return false;
         tab = tab || currentTab;
-        // All: left-site rows may leave memory; browsing live rows stay.
+        // All: active chats never purge on Left; waiting/closed left-site may leave.
         if (tab === 'all') {
+            if (String(c.status || '') === 'active') return false;
             if (!inboxVisitorStillBrowsing(c)) return true;
             if (inboxStatusIsLive(c.status)) return false;
         }
@@ -113,7 +116,7 @@
     }
 
     function filterConversations(list) {
-        // Search may keep the open thread listed. All never lists left/not-browsing.
+        // Search may keep the open thread listed.
         // Unassigned and My chats list strictly their own rows; the open pane stays open.
         var keepSelected = !!inboxSearch;
         list = (list || []).filter(function (c) {
