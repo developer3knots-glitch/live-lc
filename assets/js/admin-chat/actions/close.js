@@ -2,19 +2,6 @@
  * admin-chat/actions/close.js — Close conversation
  * (Email/contact DOM events live in wire/email-contact.js)
  */
-    function ensureAllTabForClosedThread(convId) {
-        convId = parseInt(convId, 10) || 0;
-        if (currentTab === 'all') {
-            if (convId) syncBrowserState(convId, 'all');
-            return;
-        }
-        currentTab = 'all';
-        document.querySelectorAll('.lc-chat-tab').forEach(function (t) {
-            t.classList.toggle('active', t.dataset.tab === 'all');
-        });
-        syncBrowserState(convId || selectedId, 'all');
-    }
-
     function paintAgentCloseLine(data, convId) {
         convId = parseInt(convId, 10) || 0;
         if (!convId || selectedId !== convId || !messagesEl) return;
@@ -40,8 +27,10 @@
         convId = parseInt(convId, 10) || 0;
         if (!convId) return;
         // Keep the same chat selected — never flash empty "Select a chat".
+        // Stay on My chats / Unassigned; do not yank the agent to All just because
+        // closed rows only list there. Open pane stays mounted either way.
         selectedId = convId;
-        ensureAllTabForClosedThread(convId);
+        syncBrowserState(convId, currentTab);
         setChatThreadOpen(true);
         paintAgentCloseLine(data || {}, convId);
         applyConversationClosedLocally(convId, (data && data.closed_by) || 'agent');
