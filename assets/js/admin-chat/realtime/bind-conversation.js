@@ -93,12 +93,14 @@ realtimeClient.on('conversation.updated', function (payload) {
                 return;
             }
             if (selectedId && cid === selectedId) {
-                var newAgent = parseInt(payload && payload.agent_id, 10) || 0;
-                if (newAgent > 0 && newAgent !== myAgentId && currentAssignedAgentId === myAgentId) {
+                // agent_id:null from visitor-send means "unchanged" — never treat as 0.
+                var hasAgentField = payload && payload.agent_id !== undefined && payload.agent_id !== null;
+                var newAgent = hasAgentField ? (parseInt(payload.agent_id, 10) || 0) : 0;
+                if (hasAgentField && newAgent > 0 && newAgent !== myAgentId && currentAssignedAgentId === myAgentId) {
                     var taker = (payload.agent && payload.agent.name) || 'Another agent';
                     alert(taker + ' took over this chat. You are now in Supervise Mode.');
                 }
-                if (payload && payload.status === 'active' && newAgent > 0) {
+                if (payload && payload.status === 'active' && hasAgentField && newAgent > 0) {
                     syncConversationListStatus({ id: cid, status: 'active', agent_id: newAgent });
                     noteAdminThreadReopened(cid, payload.message_id || (payload.message && payload.message.id) || 0);
                     if (payload.message && payload.message.id) {
@@ -108,7 +110,10 @@ realtimeClient.on('conversation.updated', function (payload) {
                         status: 'active',
                         agent_id: newAgent
                     });
-                } else if (payload && payload.status === 'waiting' && newAgent === 0) {
+                } else if (payload && payload.status === 'active' && !hasAgentField) {
+                    // Status refresh only — keep existing assignee (My chats membership).
+                    syncConversationListStatus({ id: cid, status: 'active' });
+                } else if (payload && payload.status === 'waiting' && hasAgentField && newAgent === 0) {
                     // Only show Assign again if we are not already the active assignee
                     // and the thread is not already visitor-closed.
                     if (currentAssignedAgentId !== myAgentId || conversationRowStatus(cid) !== 'active') {
@@ -120,13 +125,16 @@ realtimeClient.on('conversation.updated', function (payload) {
                     }
                 }
             } else if (payload && payload.status === 'active' && cid) {
-                var reopenAgent = parseInt(payload.agent_id, 10) || 0;
-                syncConversationListStatus({
-                    id: cid,
-                    status: 'active',
-                    agent_id: reopenAgent,
-                    agent: payload.agent || undefined
-                });
+                // Non-selected: never wipe agent_id when frame omits it (visitor message path).
+                var activePatch = { id: cid, status: 'active' };
+                if (payload.agent_id !== undefined && payload.agent_id !== null) {
+                    var reopenAgent = parseInt(payload.agent_id, 10) || 0;
+                    if (reopenAgent > 0) {
+                        activePatch.agent_id = reopenAgent;
+                    }
+                }
+                if (payload.agent) activePatch.agent = payload.agent;
+                syncConversationListStatus(activePatch);
                 noteAdminThreadReopened(cid, payload.message_id || (payload.message && payload.message.id) || 0);
             }
             // WS owns live patches — never HTTP-refresh inbox on every conversation.updated.

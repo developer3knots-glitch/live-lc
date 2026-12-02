@@ -8,11 +8,14 @@
                 }
                 $db = lc_db();
                 $alertIncoming = $publishIncoming;
-                $status = (string) ($db->query("SELECT status FROM conversations WHERE id = {$conversationId}")->fetchColumn() ?: $publishStatus);
+                $statusRow = $db->query("SELECT status, agent_id FROM conversations WHERE id = {$conversationId}")->fetch(PDO::FETCH_ASSOC) ?: [];
+                $status = (string) ($statusRow['status'] ?? $publishStatus);
+                $assignedAgentId = (int) ($statusRow['agent_id'] ?? 0);
                 if ($status === 'closed') {
                     $db->prepare("UPDATE conversations SET status = 'waiting', agent_id = NULL, closed_at = NULL, last_message_at = NOW() WHERE id = ?")
                         ->execute([$conversationId]);
                     $status = 'waiting';
+                    $assignedAgentId = 0;
                     $alertIncoming = true;
                     if (function_exists('lc_realtime_publish_conversation_event')) {
                         lc_realtime_publish_conversation_event($conversationId, 'conversation.updated', [
@@ -24,13 +27,19 @@
                 }
                 // Stay Unassigned / Connecting — agent Assigns manually (no auto-join on visitor hi).
                 if (function_exists('lc_realtime_publish_conversation_event')) {
-                    // Refresh status for agents (waiting or auto-assigned active)
+                    // Refresh status for agents. Active must keep real agent_id —
+                    // null was coerced to 0 on the client and yanked chats off My chats.
                     if (!$publishReopened || $status !== 'waiting') {
-                        lc_realtime_publish_conversation_event($conversationId, 'conversation.updated', [
+                        $statusPayload = [
                             'status' => $status,
-                            'agent_id' => ($status === 'waiting') ? 0 : null,
                             'reopened_by' => $publishReopened ? 'visitor' : null,
-                        ]);
+                        ];
+                        if ($status === 'waiting') {
+                            $statusPayload['agent_id'] = 0;
+                        } elseif ($assignedAgentId > 0) {
+                            $statusPayload['agent_id'] = $assignedAgentId;
+                        }
+                        lc_realtime_publish_conversation_event($conversationId, 'conversation.updated', $statusPayload);
                     }
                     $inboxPayload = $msgPayload;
                     if (!$alertIncoming && $status === 'active') {
@@ -63,11 +72,17 @@
         // No auto-assign on visitor send — queue stays waiting until agent Assigns.
         if (function_exists('lc_realtime_publish_conversation_event')) {
             if (!$reopened || $status !== 'waiting') {
-                lc_realtime_publish_conversation_event($conversationId, 'conversation.updated', [
+                $liveAgentId = (int) ($conv['agent_id'] ?? 0);
+                $statusPayload = [
                     'status' => $status,
-                    'agent_id' => ($status === 'waiting') ? 0 : null,
                     'reopened_by' => $reopened ? 'visitor' : null,
-                ]);
+                ];
+                if ($status === 'waiting') {
+                    $statusPayload['agent_id'] = 0;
+                } elseif ($liveAgentId > 0) {
+                    $statusPayload['agent_id'] = $liveAgentId;
+                }
+                lc_realtime_publish_conversation_event($conversationId, 'conversation.updated', $statusPayload);
             }
             $inboxPayload = $msgPayload;
             if (!$publishIncoming && $status === 'active') {

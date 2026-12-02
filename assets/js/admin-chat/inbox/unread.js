@@ -187,7 +187,17 @@
             found = true;
             var next = Object.assign({}, row, { status: status });
             if (c.agent_name) next.agent_name = c.agent_name;
-            if (c.agent_id !== undefined && c.agent_id !== null) next.agent_id = c.agent_id;
+            if (c.agent_id !== undefined && c.agent_id !== null) {
+                var nextAid = parseInt(c.agent_id, 10) || 0;
+                var prevAid = parseInt(row.agent_id, 10) || 0;
+                // Active + agent_id:0 would drop the row from My chats. Only clear
+                // assignee when status is waiting/closed (real unassign / close).
+                if (nextAid > 0 || status === 'waiting' || status === 'closed') {
+                    next.agent_id = nextAid;
+                } else if (prevAid > 0 && status === 'active') {
+                    next.agent_id = prevAid;
+                }
+            }
             if (c.visitor_ip) next.visitor_ip = c.visitor_ip;
             if (c.visitor_email !== undefined) next.visitor_email = c.visitor_email;
             if (c.visitor_phone !== undefined) next.visitor_phone = c.visitor_phone;

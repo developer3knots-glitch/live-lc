@@ -76,6 +76,12 @@
         var id = parseInt(c.id, 10) || 0;
         if (selectedId && id === selectedId) return false;
         if (tab === 'all' && inboxStatusIsLive(c.status)) return false;
+        // My chats: never delete a still-active row from memory on presence/message
+        // flicker — paint can hide it, HTTP/WS can restore assignee, but purge made
+        // chats vanish until the next full inbox load.
+        if ((tab || currentTab) === 'active' && String(c.status || '') === 'active') {
+            return false;
+        }
         if (inboxSearch) return false;
         return !conversationMatchesTab(c, tab || currentTab);
     }
