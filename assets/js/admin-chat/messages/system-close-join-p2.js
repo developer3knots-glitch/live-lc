@@ -68,9 +68,15 @@
         var prev = conversationRowStatus(cid);
         var force = !!opts.force;
         var rowAgent = conversationRowAgentId(cid);
-        var looksClosed = prev === 'closed' || (selectedId === cid && uiLooksClosedForSelected());
+        var selectedLooksClosed = selectedId === cid && uiLooksClosedForSelected();
+        var looksClosed = prev === 'closed' || selectedLooksClosed;
         var visitorRequeue = !!opts.fromReopen || !!opts.fromVisitorMessage;
-        var liveAssigned = prev === 'active' && rowAgent > 0 && !uiLooksClosedForSelected();
+        // Hard rule: an assigned active chat must never be demoted to waiting by
+        // visitor messages / stale waiting frames (that made My chats flicker away).
+        if (prev === 'active' && rowAgent > 0) {
+            return;
+        }
+        var liveAssigned = prev === 'active' && rowAgent > 0 && !selectedLooksClosed;
         // After Assign succeeded, late waiting frames must NOT flip the composer
         // back to "Assign to me". A real visitor Resume of a closed chat must.
         if (liveAssigned && !visitorRequeue) {
@@ -79,12 +85,12 @@
         if (visitorRequeue && liveAssigned) {
             return;
         }
-        if (!visitorRequeue && selectedId === cid && currentAssignedAgentId === myAgentId && myAgentId > 0 && !uiLooksClosedForSelected()) {
+        if (!visitorRequeue && selectedId === cid && currentAssignedAgentId === myAgentId && myAgentId > 0 && !selectedLooksClosed) {
             return;
         }
         // Join line already in the open thread = assigned; ignore stale waiting frames.
         // Old agent bubbles do not count after the visitor closed and resumed.
-        if (!visitorRequeue && selectedId === cid && !uiLooksClosedForSelected() && (currentAssignedAgentId > 0 || transcriptShowsAssignedAgent())) {
+        if (!visitorRequeue && selectedId === cid && !selectedLooksClosed && (currentAssignedAgentId > 0 || transcriptShowsAssignedAgent())) {
             return;
         }
         // Closed + visitor ended screen on the other side: only real reopen may unlock.

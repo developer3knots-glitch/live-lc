@@ -99,9 +99,9 @@
         payload = payload || {};
         var cid = parseInt(payload.conversation_id || payload.id, 10) || 0;
         if (!cid) return false;
-        var status = String(payload.status || 'waiting').toLowerCase();
+        var status = String(payload.status || '').toLowerCase();
         if (status !== 'waiting' && status !== 'active') {
-            status = 'waiting';
+            status = '';
         }
         var msg = payload.message;
         var existing = null;
@@ -111,12 +111,30 @@
                 break;
             }
         }
+        var existingStatus = existing ? String(existing.status || '') : '';
+        var existingAgent = existing ? (parseInt(existing.agent_id, 10) || 0) : 0;
+        // Never invent waiting/unassigned over a live assigned chat — that yanked
+        // rows out of My chats whenever messages arrived without status in the frame.
+        if (!status) {
+            status = existingStatus === 'active' || existingStatus === 'waiting'
+                ? existingStatus
+                : 'waiting';
+        }
+        if (existingStatus === 'active' && existingAgent > 0 && status === 'waiting'
+            && !payload.reopened_by && !payload.resumed && !payload.force_waiting
+            && !payload.transferred && !payload.taken_over) {
+            status = 'active';
+        }
+        var nextAgent = payload.agent_id !== undefined && payload.agent_id !== null
+            ? (parseInt(payload.agent_id, 10) || 0)
+            : existingAgent;
+        if (status === 'active' && !nextAgent && existingAgent > 0) {
+            nextAgent = existingAgent;
+        }
         var row = Object.assign({}, existing || {}, {
             id: cid,
             status: status,
-            agent_id: payload.agent_id !== undefined && payload.agent_id !== null
-                ? (parseInt(payload.agent_id, 10) || 0)
-                : (existing ? (parseInt(existing.agent_id, 10) || 0) : 0),
+            agent_id: nextAgent,
             visitor_name: payload.visitor_name || payload.name
                 || (existing && existing.visitor_name) || 'Visitor',
             visitor_uid: payload.visitor_uid || (existing && existing.visitor_uid) || '',

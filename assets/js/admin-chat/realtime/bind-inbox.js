@@ -107,12 +107,16 @@
             // Preview/status only — unread is owned by message.new (avoids double +N new).
             if (cid) {
                 if (!patchInboxRowActivity(cid, msg, { countUnread: false })) {
-                    if (inboxStatus === 'active' || inboxStatus === 'waiting'
-                        || (msg && msg.sender_type === 'visitor')) {
+                    // Missing row: only seed when the frame carries a real status.
+                    // Defaulting to waiting made assigned chats vanish from My chats.
+                    if (inboxStatus === 'active' || inboxStatus === 'waiting') {
                         upsertInboxRowFromRealtime(Object.assign({}, payload, {
-                            status: inboxStatus === 'active' ? 'active' : 'waiting'
+                            status: inboxStatus
                         }));
                         patchInboxRowActivity(cid, msg, { countUnread: false });
+                    } else if (msg && msg.sender_type === 'visitor'
+                        && typeof scheduleInboxRefresh === 'function') {
+                        scheduleInboxRefresh(250, false);
                     }
                 }
             }

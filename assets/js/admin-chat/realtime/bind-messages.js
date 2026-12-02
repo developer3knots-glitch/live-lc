@@ -46,34 +46,43 @@ realtimeClient.on('message.new', function (payload) {
                     last_message_at: msg.created_at || undefined
                 });
                 if (!inboxHasConversation(cid)) {
-                    upsertInboxRowFromRealtime({
+                    // Only seed waiting for real reopen/continue — never demote unknown rows.
+                    var seedPayload = {
                         conversation_id: cid,
-                        status: 'waiting',
-                        agent_id: 0,
                         message: msg,
                         visitor_presence: payload && payload.visitor_presence,
                         is_returning: payload && payload.is_returning,
                         visitor_name: payload && (payload.visitor_name || payload.name),
                         visitor_uid: payload && payload.visitor_uid,
                         visitor_id: payload && payload.visitor_id
-                    });
+                    };
+                    if (isContinueSystemMessage(msg) || conversationRowStatus(cid) === 'closed') {
+                        seedPayload.status = 'waiting';
+                        seedPayload.agent_id = 0;
+                        seedPayload.reopened_by = isContinueSystemMessage(msg) ? 'visitor' : undefined;
+                        upsertInboxRowFromRealtime(seedPayload);
+                    } else if (typeof scheduleInboxRefresh === 'function') {
+                        scheduleInboxRefresh(250, false);
+                    }
                 }
             } else {
                 applyCloseFromRealtimeMessage(cid, msg);
             }
             if (cid && !patchInboxRowActivity(cid, msg)) {
-                // Row missing — seed from WS, never HTTP-poll the inbox.
+                // Row missing — do NOT invent waiting/agent_id 0 (that hid My chats).
+                // Prefer status from the frame; otherwise refresh inbox from API.
                 if (msg && (msg.sender_type === 'visitor' || isContinueSystemMessage(msg))) {
-                    upsertInboxRowFromRealtime({
-                        conversation_id: cid,
-                        status: 'waiting',
-                        agent_id: 0,
-                        message: msg,
-                        visitor_presence: payload && payload.visitor_presence,
-                        is_returning: payload && payload.is_returning,
-                        visitor_name: payload && (payload.visitor_name || payload.name)
-                    });
-                    patchInboxRowActivity(cid, msg);
+                    var frameStatus = String((payload && payload.status) || '').toLowerCase();
+                    if (frameStatus === 'active' || frameStatus === 'waiting') {
+                        upsertInboxRowFromRealtime(Object.assign({}, payload || {}, {
+                            conversation_id: cid,
+                            status: frameStatus,
+                            message: msg
+                        }));
+                        patchInboxRowActivity(cid, msg);
+                    } else if (typeof scheduleInboxRefresh === 'function') {
+                        scheduleInboxRefresh(250, false);
+                    }
                 }
             }
             if (cid && inboxHasConversation(cid)) {
