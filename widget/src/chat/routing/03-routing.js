@@ -61,7 +61,8 @@
             page_url: window.location.href,
             website_url: '',
             public_ipv4: publicIpv4,
-            chat_token: getStoredChatToken() || chatToken || ''
+            chat_token: getStoredChatToken() || chatToken || '',
+            page_reload: pageReloadFlag()
         };
         if (firstMsg) {
             payload.initial_message = firstMsg;

@@ -193,7 +193,7 @@ try {
             lc_realtime_publish_traffic_presence($visitorId, true, $brandId);
         }
     } elseif ($leftAt && $presenceTs > $prevTs) {
-        // Back on site. Keep the visit clock unless they were gone more than a minute.
+        // Back on site after Left: a new visit (see lc_mark_visitor_on_site).
         if (function_exists('lc_mark_visitor_on_site')) {
             lc_mark_visitor_on_site($visitorId);
         } else {

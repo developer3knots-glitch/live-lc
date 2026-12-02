@@ -16,7 +16,8 @@
                 website_url: '',
                 public_ipv4: publicIpv4,
                 chat_token: getStoredChatToken() || chatToken || '',
-                resume_conversation_id: cid
+                resume_conversation_id: cid,
+                page_reload: pageReloadFlag()
             })
         })
             .then(function (r) { return r.json(); })

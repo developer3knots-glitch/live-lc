@@ -151,7 +151,7 @@ function lc_traffic_visit_clock(int $visitorId): array
     return $out;
 }
 
-function lc_mark_visitor_on_site(int $visitorId): void
+function lc_mark_visitor_on_site(int $visitorId, bool $pageReload = false): void
 {
     if ($visitorId < 1) {
         return;
@@ -159,11 +159,10 @@ function lc_mark_visitor_on_site(int $visitorId): void
     lc_ensure_visitor_presence_schema();
     $before = lc_visit_history_snapshot($visitorId);
     try {
-        // Back after the browser said the tab closed / went to another site:
-        // a new visit once 15 s have passed (a reload the widget could not
-        // detect, e.g. Safari's toolbar button, comes back faster than that).
-        // Left inferred by Node (socket gone — phone switched apps, network
-        // blip): same visit if back within a minute.
+        // Left website ends the visit: coming back is a new visit (new Traffic
+        // row, clock from 0, new landed time). Only a page that was just
+        // reloaded keeps it — a reload the widget could not tell apart from a
+        // tab close (e.g. Safari's toolbar button) still marks Left on unload.
         // No leave at all (phone killed the tab, crash): a new visit only after
         // 30 minutes of silence — the same idle rule as includes/visits.php.
         // last_seen stays fresh from Node's 60 s alive report while connected.
@@ -173,12 +172,7 @@ function lc_mark_visitor_on_site(int $visitorId): void
                     visit_started_at IS NULL
                     OR (
                         left_site_at IS NOT NULL
-                        AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND)
-                    )
-                    OR (
-                        left_site_at IS NOT NULL
-                        AND left_reason IN (\'tab_closed\', \'site_left\')
-                        AND left_site_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 SECOND)
+                        AND NOT (? = 1 AND left_site_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND))
                     )
                     OR (
                         last_seen IS NOT NULL
@@ -191,7 +185,7 @@ function lc_mark_visitor_on_site(int $visitorId): void
                 left_reason = NULL,
                 last_seen = UTC_TIMESTAMP()
             WHERE id = ?
-        ')->execute([$visitorId]);
+        ')->execute([$pageReload ? 1 : 0, $visitorId]);
     } catch (Throwable $e) {
     }
     lc_visit_history_archive($visitorId, $before);

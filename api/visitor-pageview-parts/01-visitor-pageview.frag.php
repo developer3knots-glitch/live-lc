@@ -118,7 +118,7 @@ try {
                 'ignored_stale' => true,
             ]);
         }
-        lc_mark_visitor_on_site($visitorId);
+        lc_mark_visitor_on_site($visitorId, !empty($input['page_reload']));
         if ($isNewVisitor) {
             lc_mark_visitor_visit_started($visitorId);
         }

@@ -1,6 +1,6 @@
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 321;
+var LC_WIDGET_BUILD = 322;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -115,6 +115,22 @@ var LC_WIDGET_BUILD = 321;
             headers['ngrok-skip-browser-warning'] = '1';
         }
         return headers;
+    }
+
+    /**
+     * 1 while this page is fresh from a reload, so the server keeps the visit even
+     * if the old page's unload looked like a tab close. Only the first 30 s count:
+     * after that a return to this page is a real comeback (new visit).
+     */
+    function pageReloadFlag() {
+        try {
+            if (!window.performance || performance.now() > 30000) return 0;
+            var nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+            if (nav && nav.type) return nav.type === 'reload' ? 1 : 0;
+            return performance.navigation && performance.navigation.type === 1 ? 1 : 0;
+        } catch (eNav) {
+            return 0;
+        }
     }
 
     var brandKey = (script && script.getAttribute('data-brand')) || 'default';

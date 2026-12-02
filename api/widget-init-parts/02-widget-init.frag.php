@@ -112,7 +112,7 @@
     }
 
     if (!$settingsOnly && function_exists('lc_mark_visitor_on_site')) {
-        lc_mark_visitor_on_site($visitorId);
+        lc_mark_visitor_on_site($visitorId, !empty($input['page_reload']));
     }
 
     if ($settingsOnly) {

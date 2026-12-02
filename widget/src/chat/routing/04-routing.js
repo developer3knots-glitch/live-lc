@@ -16,7 +16,8 @@
                 public_ipv4: publicIpv4,
                 chat_token: getStoredChatToken() || chatToken || '',
                 resume_conversation_id: (forceNewChat || awayFormMode) ? 0 : (pendingResumeConvId || 0),
-                force_new: (forceNewChat || awayFormMode) ? 1 : 0
+                force_new: (forceNewChat || awayFormMode) ? 1 : 0,
+                page_reload: pageReloadFlag()
             })
         })
         .then(function (r) { return r.json(); })

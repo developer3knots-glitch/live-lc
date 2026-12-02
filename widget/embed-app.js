@@ -11,7 +11,7 @@
 
 /* widget/src/boot/01-boot.js — part 1 of 01-boot-core.js */
 /* LC widget module: 01-boot-core.js — Boot, flags, identity, navigation helpers */
-var LC_WIDGET_BUILD = 321;
+var LC_WIDGET_BUILD = 322;
     // Hard WS-only: visitor text is sent and delivered on the socket.
     // Empty-transcript one-shot history seed may still hit visitor-poll.php.
     var LC_WS_ONLY = true;
@@ -126,6 +126,22 @@ var LC_WIDGET_BUILD = 321;
             headers['ngrok-skip-browser-warning'] = '1';
         }
         return headers;
+    }
+
+    /**
+     * 1 while this page is fresh from a reload, so the server keeps the visit even
+     * if the old page's unload looked like a tab close. Only the first 30 s count:
+     * after that a return to this page is a real comeback (new visit).
+     */
+    function pageReloadFlag() {
+        try {
+            if (!window.performance || performance.now() > 30000) return 0;
+            var nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+            if (nav && nav.type) return nav.type === 'reload' ? 1 : 0;
+            return performance.navigation && performance.navigation.type === 1 ? 1 : 0;
+        } catch (eNav) {
+            return 0;
+        }
     }
 
     var brandKey = (script && script.getAttribute('data-brand')) || 'default';
@@ -760,7 +776,8 @@ var LC_WIDGET_BUILD = 321;
                 public_ipv4: publicIpv4,
                 client_ts: Date.now(),
                 chat_open: engagement.chat_open,
-                page_visible: engagement.page_visible
+                page_visible: engagement.page_visible,
+                page_reload: pageReloadFlag()
             };
             if (extra) {
                 for (var key in extra) {
@@ -6774,7 +6791,8 @@ var LC_WIDGET_BUILD = 321;
                 website_url: '',
                 public_ipv4: publicIpv4,
                 chat_token: getStoredChatToken() || chatToken || '',
-                resume_conversation_id: cid
+                resume_conversation_id: cid,
+                page_reload: pageReloadFlag()
             })
         })
             .then(function (r) { return r.json(); })
@@ -8012,7 +8030,8 @@ var LC_WIDGET_BUILD = 321;
             website_url: '',
             public_ipv4: publicIpv4,
             chat_token: getStoredChatToken() || chatToken || '',
-            resume_conversation_id: cid
+            resume_conversation_id: cid,
+            page_reload: pageReloadFlag()
         };
         fetch(siteUrl + '/api/widget-init.php', {
             method: 'POST',
@@ -9690,7 +9709,8 @@ var LC_WIDGET_BUILD = 321;
                 website_url: '',
                 public_ipv4: publicIpv4,
                 chat_token: getStoredChatToken() || chatToken || '',
-                resume_conversation_id: resumeConvId
+                resume_conversation_id: resumeConvId,
+                page_reload: pageReloadFlag()
             })
         })
         .then(function (r) { return r.json(); })
@@ -10595,7 +10615,8 @@ var LC_WIDGET_BUILD = 321;
             page_url: window.location.href,
             website_url: '',
             public_ipv4: publicIpv4,
-            chat_token: getStoredChatToken() || chatToken || ''
+            chat_token: getStoredChatToken() || chatToken || '',
+            page_reload: pageReloadFlag()
         };
         if (firstMsg) {
             payload.initial_message = firstMsg;
@@ -10707,7 +10728,8 @@ var LC_WIDGET_BUILD = 321;
                 public_ipv4: publicIpv4,
                 chat_token: getStoredChatToken() || chatToken || '',
                 resume_conversation_id: (forceNewChat || awayFormMode) ? 0 : (pendingResumeConvId || 0),
-                force_new: (forceNewChat || awayFormMode) ? 1 : 0
+                force_new: (forceNewChat || awayFormMode) ? 1 : 0,
+                page_reload: pageReloadFlag()
             })
         })
         .then(function (r) { return r.json(); })

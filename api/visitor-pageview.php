@@ -119,7 +119,7 @@ try {
                 'ignored_stale' => true,
             ]);
         }
-        lc_mark_visitor_on_site($visitorId);
+        lc_mark_visitor_on_site($visitorId, !empty($input['page_reload']));
         if ($isNewVisitor) {
             lc_mark_visitor_visit_started($visitorId);
         }
@@ -300,7 +300,7 @@ try {
     $pageVisible = !isset($input['page_visible']) || (string) $input['page_visible'] !== '0';
     lc_update_visitor_geo($visitorId, $ip, $userAgent, $pageUrl, $brandId, $pageVisible);
     $pageChanged = $pageVisible && $pageUrl !== '' && mb_substr($pageUrl, 0, 500) !== ($prevPageUrl ?? '');
-    lc_mark_visitor_on_site($visitorId);
+    lc_mark_visitor_on_site($visitorId, !empty($input['page_reload']));
     if ($clientTs > 0 && function_exists('lc_note_visitor_presence_ts')) {
         lc_note_visitor_presence_ts($visitorId, $clientTs);
     }

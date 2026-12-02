@@ -50,7 +50,8 @@
                 public_ipv4: publicIpv4,
                 client_ts: Date.now(),
                 chat_open: engagement.chat_open,
-                page_visible: engagement.page_visible
+                page_visible: engagement.page_visible,
+                page_reload: pageReloadFlag()
             };
             if (extra) {
                 for (var key in extra) {
