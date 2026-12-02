@@ -126,7 +126,7 @@
         document.getElementById('lc-panel').classList.remove('lcw-mode-prechat', 'lcw-mode-idle');
         document.getElementById('lc-panel-prechat').style.display = 'none';
         document.getElementById('lc-panel-ended').style.display = 'none';
-        document.getElementById('lc-panel-messages').style.display = 'flex';
+        setMessagesPaneDisplay('flex');
         document.getElementById('lc-panel-compose').style.display = 'none';
         document.getElementById('lc-panel-head').style.display = 'flex';
         document.getElementById('lc-panel-toolbar').style.display = 'none';

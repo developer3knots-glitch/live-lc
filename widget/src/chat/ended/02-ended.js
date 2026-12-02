@@ -7,7 +7,7 @@
             persistChatToken(chatToken || '');
         }
         document.getElementById('lc-panel-ended').style.display = 'none';
-        document.getElementById('lc-panel-messages').style.display = 'flex';
+        setMessagesPaneDisplay('flex');
         document.getElementById('lc-panel-compose').style.display = 'block';
         document.getElementById('lc-panel-head').style.display = 'flex';
         document.getElementById('lc-panel-toolbar').style.display = 'none';

@@ -150,14 +150,22 @@
                     '</div>' +
                     '<div class="lcw-powered">' + ICON_LOCK + ' Secure &amp; confidential</div>' +
                 '</div>' +
-                '<div id="lc-panel-messages" class="lcw-messages">' +
-                    '<div id="lc-chat-loading" class="lcw-chat-loading" hidden>' +
-                        '<div class="lcw-connecting-spinner" aria-hidden="true"></div>' +
-                        '<div class="lcw-connecting-copy">' +
-                            '<strong id="lc-chat-loading-title">Loading chat...</strong>' +
-                            '<span id="lc-chat-loading-sub">Waiting for chat to load</span>' +
+                '<div id="lc-messages-wrap" class="lcw-messages-wrap">' +
+                    '<div id="lc-panel-messages" class="lcw-messages">' +
+                        '<div id="lc-chat-loading" class="lcw-chat-loading" hidden>' +
+                            '<div class="lcw-connecting-spinner" aria-hidden="true"></div>' +
+                            '<div class="lcw-connecting-copy">' +
+                                '<strong id="lc-chat-loading-title">Loading chat...</strong>' +
+                                '<span id="lc-chat-loading-sub">Waiting for chat to load</span>' +
+                            '</div>' +
                         '</div>' +
                     '</div>' +
+                    '<button type="button" id="lc-jump-latest" class="lcw-jump-latest" hidden aria-live="polite">' +
+                        '<span>New messages</span>' +
+                        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
+                            '<path fill="currentColor" d="M8 11.2a.75.75 0 0 1-.53-.22l-4-4a.75.75 0 1 1 1.06-1.06L8 9.44l3.47-3.52a.75.75 0 1 1 1.06 1.06l-4 4a.75.75 0 0 1-.53.22z"/>' +
+                        '</svg>' +
+                    '</button>' +
                 '</div>' +
                 '<div id="lc-idle-intro" class="lcw-idle-intro" hidden>' +
                     '<div class="lcw-idle-agent-card">' +

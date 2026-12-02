@@ -175,7 +175,7 @@
         var prechatPanel = document.getElementById('lc-panel-prechat');
         if (prechatPanel) prechatPanel.classList.remove('is-away');
         document.getElementById('lc-panel-prechat').style.display = 'flex';
-        document.getElementById('lc-panel-messages').style.display = 'none';
+        setMessagesPaneDisplay('none');
         document.getElementById('lc-panel-compose').style.display = 'none';
         document.getElementById('lc-panel-ended').style.display = 'none';
         document.getElementById('lc-panel-head').style.display = 'none';

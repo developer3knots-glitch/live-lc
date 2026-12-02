@@ -168,7 +168,13 @@
         }
         // Only pin to bottom when visitor is already near bottom (or forced — own send)
         dropExtraMessageNodes(msgKey);
-        scrollMessagesToBottom(!!options.forceScroll);
+        var forceScroll = !!options.forceScroll;
+        scrollMessagesToBottom(forceScroll);
+        // Scrolled up + incoming bubble painted → floating "New messages" chip.
+        // History batches use suppressAgentState — don't flash the chip while replaying.
+        if (!forceScroll && !options.suppressJumpChip && !options.suppressAgentState) {
+            showJumpLatestChip();
+        }
         if (window.LCTime) window.LCTime.scan(box);
         // Live bubble is enough to close. History batches pass suppressAgentState
         // and still close from the status=closed payload at the end of the load.

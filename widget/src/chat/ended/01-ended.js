@@ -182,7 +182,7 @@
             }
             setComposeEnabled(false);
             setCloseChatVisible(false);
-            document.getElementById('lc-panel-messages').style.display = 'none';
+            setMessagesPaneDisplay('none');
             document.getElementById('lc-panel-compose').style.display = 'none';
             document.getElementById('lc-panel-head').style.display = 'none';
             document.getElementById('lc-panel-toolbar').style.display = 'flex';

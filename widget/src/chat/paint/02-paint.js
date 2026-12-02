@@ -6,8 +6,64 @@
         return (box.scrollHeight - box.scrollTop - box.clientHeight) <= pad;
     }
 
+    /** Keep wrap + scroller display in sync (wrap owns flex:1 in the panel). */
+    function setMessagesPaneDisplay(display) {
+        var box = document.getElementById('lc-panel-messages');
+        var wrap = document.getElementById('lc-messages-wrap');
+        if (box) box.style.display = display;
+        if (wrap) wrap.style.display = display;
+        if (display === 'none') {
+            setJumpLatestVisible(false);
+        }
+    }
+
+    function getJumpLatestBtn() {
+        return document.getElementById('lc-jump-latest');
+    }
+
+    function setJumpLatestVisible(on) {
+        var btn = getJumpLatestBtn();
+        if (!btn) return;
+        if (on) {
+            btn.hidden = false;
+            btn.classList.add('is-visible');
+        } else {
+            btn.classList.remove('is-visible');
+            btn.hidden = true;
+        }
+    }
+
+    function syncJumpLatestChip() {
+        if (stickToBottom || isMessagesNearBottom(100)) {
+            setJumpLatestVisible(false);
+            return;
+        }
+        // Keep showing only while there are unseen messages below.
+        var btn = getJumpLatestBtn();
+        if (btn && !btn.hidden) {
+            setJumpLatestVisible(true);
+        }
+    }
+
+    function showJumpLatestChip() {
+        if (stickToBottom || isMessagesNearBottom(80)) {
+            setJumpLatestVisible(false);
+            return;
+        }
+        setJumpLatestVisible(true);
+    }
+
+    function jumpToLatestMessages() {
+        setJumpLatestVisible(false);
+        stickToBottom = true;
+        scrollMessagesToBottom(true);
+    }
+
     function onMessagesScroll() {
         stickToBottom = isMessagesNearBottom(100);
+        if (stickToBottom) {
+            setJumpLatestVisible(false);
+        }
     }
 
     function scrollMessagesToBottom(force) {
@@ -16,6 +72,7 @@
         if (force || stickToBottom || isMessagesNearBottom(80)) {
             box.scrollTop = box.scrollHeight;
             stickToBottom = true;
+            setJumpLatestVisible(false);
         }
     }
 

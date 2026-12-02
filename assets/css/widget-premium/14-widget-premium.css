@@ -66,6 +66,11 @@
     gap: 0.45rem;
     scrollbar-color: #3f3f46 transparent;
 }
+#lc-panel.lcw-theme-dark .lcw-jump-latest {
+    background: #f8fafc;
+    color: #0f172a;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
 #lc-panel.lcw-theme-dark.lcw-chat-active .lcw-messages::-webkit-scrollbar-thumb,
 #lc-panel.lcw-theme-dark.lcw-chat-active #lc-panel-messages::-webkit-scrollbar-thumb,
 #lc-panel.lcw-theme-dark .lcw-emoji-picker::-webkit-scrollbar-thumb {

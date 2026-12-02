@@ -62,6 +62,14 @@
                 e.stopPropagation();
             });
         }
+        var jumpLatestBtn = document.getElementById('lc-jump-latest');
+        if (jumpLatestBtn) {
+            jumpLatestBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                jumpToLatestMessages();
+            });
+        }
         root.addEventListener('wheel', function (e) {
             if (!isOpen) return;
             var panel = document.getElementById('lc-panel');
