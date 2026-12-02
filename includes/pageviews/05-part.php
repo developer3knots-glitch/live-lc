@@ -52,12 +52,14 @@ function lc_browsing_visitors_count(?int $brandId = null, ?int $accountId = null
     return lc_on_site_visitors_count($brandId, $accountId, $onlineSec, false);
 }
 
-function lc_customers_online_count(?int $brandId = null, ?int $accountId = null, int $onlineSec = 120): int
+function lc_customers_online_count(?int $brandId = null, ?int $accountId = null, int $onlineSec = 60): int
 {
+    // Same on-site window as Traffic (api/agent-traffic.php $onlineSec) so
+    // Home "Customers online" matches Traffic All.
     return lc_on_site_visitors_count($brandId, $accountId, $onlineSec, true);
 }
 
-function lc_on_site_visitors_count(?int $brandId = null, ?int $accountId = null, int $onlineSec = 120, bool $includeOpenChats = true): int
+function lc_on_site_visitors_count(?int $brandId = null, ?int $accountId = null, int $onlineSec = 60, bool $includeOpenChats = true): int
 {
     lc_ensure_brands_schema();
     lc_ensure_page_views_schema();
@@ -89,34 +91,50 @@ function lc_on_site_visitors_count(?int $brandId = null, ?int $accountId = null,
         ";
     }
 
-    // Open chats: also count if last_seen is a bit older (poll/WS gaps) but not left.
+    // Match Traffic: browsing = last_seen within onlineSec; open waiting/active
+    // chats stay counted while not Left (same as Traffic All rows).
     $presenceSql = "v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$onlineSec} SECOND)";
     if ($includeOpenChats) {
         $presenceSql = "(
-            v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$onlineSec} SECOND)
+            (
+                v.left_site_at IS NULL
+                AND v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$onlineSec} SECOND)
+            )
             OR EXISTS (
                 SELECT 1 FROM conversations co
                 WHERE co.visitor_id = v.id
                   AND co.{$brandSql}
                   AND co.status IN ('waiting', 'active')
-                  AND DATE(co.started_at) = CURDATE()
-                  AND v.last_seen >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 SECOND)
             )
         )";
     }
 
+    // Browsing rows must not be Left. Open waiting/active chats still count
+    // (Traffic shows them as Chatting / Chatting·left website).
+    $notLeftSql = $includeOpenChats
+        ? "(
+            v.left_site_at IS NULL
+            OR EXISTS (
+                SELECT 1 FROM conversations cl
+                WHERE cl.visitor_id = v.id
+                  AND cl.{$brandSql}
+                  AND cl.status IN ('waiting', 'active')
+            )
+          )"
+        : 'v.left_site_at IS NULL';
+
     $sql = "
         SELECT COUNT(*) FROM visitors v
-        WHERE v.left_site_at IS NULL
+        WHERE {$notLeftSql}
           AND {$presenceSql}
           AND (
             EXISTS (
-                SELECT 1 FROM visitor_page_views pv
-                WHERE pv.visitor_id = v.id AND pv.{$brandSql}
+              SELECT 1 FROM visitor_page_views pv
+              WHERE pv.visitor_id = v.id AND pv.{$brandSql}
             )
             OR EXISTS (
-                SELECT 1 FROM conversations cx
-                WHERE cx.visitor_id = v.id AND cx.{$brandSql}
+              SELECT 1 FROM conversations cx
+              WHERE cx.visitor_id = v.id AND cx.{$brandSql}
             )
           )
           {$excludeOpen}
@@ -124,8 +142,8 @@ function lc_on_site_visitors_count(?int $brandId = null, ?int $accountId = null,
 
     $exec = $params;
     if ($includeOpenChats) {
-        // brandSql in: presence OR, EXISTS pv, EXISTS cx
-        $exec = array_merge($params, $params, $params);
+        // brandSql in: notLeft OR, presence OR, EXISTS pv, EXISTS cx
+        $exec = array_merge($params, $params, $params, $params);
     } else {
         // brandSql in: EXISTS pv, EXISTS cx, NOT EXISTS open
         $exec = array_merge($params, $params, $params);
