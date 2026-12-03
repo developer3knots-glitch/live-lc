@@ -102,13 +102,15 @@ realtimeClient.on('message.new', function (payload) {
                 if (recentContinue(cid)) {
                     return;
                 }
-                // Open thread + tab visible: bubble is enough — no per-message bell.
+                // Open thread while agent is actively focused: bubble is enough.
+                // Unfocused / background window still needs Settings → message_here banner.
                 if (cid === selectedId) {
                     var pageHidden = false;
                     try {
                         pageHidden = !!(window.LCNotifyPageHidden && window.LCNotifyPageHidden())
                             || document.hidden
-                            || document.visibilityState === 'hidden';
+                            || document.visibilityState === 'hidden'
+                            || (typeof document.hasFocus === 'function' && !document.hasFocus());
                     } catch (eHid) { /* ignore */ }
                     if (!pageHidden) {
                         return;

@@ -49,12 +49,11 @@ self.addEventListener('push', function (event) {
                 body: data.body || '',
                 tag: String(data.tag || 'lc-push').slice(0, 120),
                 timestamp: Date.now(),
-                renotify: false,
+                renotify: true,
                 data: { url: target }
             };
             if (quiet) {
                 options.silent = true;
-                options.renotify = false;
             }
             return self.registration.showNotification(data.title || 'Live chat', options);
         })

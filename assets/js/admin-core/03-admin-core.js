@@ -95,7 +95,12 @@
         function subscribeWebPush() {
             if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
             if (permissionState() !== 'granted') return;
-            navigator.serviceWorker.ready.then(function (reg) {
+            // Ensure SW is registered before push subscribe (chats page used to skip land socket,
+            // but SW/push must always be ready for Settings notification events).
+            var ready = registerNotifySW().then(function () {
+                return navigator.serviceWorker.ready;
+            });
+            ready.then(function (reg) {
                 swReg = reg;
                 return fetch(base + '/api/agent-push-subscribe.php', { credentials: 'same-origin' })
                     .then(function (r) { return r.json(); })
@@ -122,7 +127,17 @@
         }
 
         function notifyHostOk() {
-            return window.location.hostname === 'livechat.360cloud.site';
+            try {
+                var host = String(window.location.hostname || '').toLowerCase();
+                if (host === 'livechat.360cloud.site') return true;
+                // Allow the configured notify/base host (staging / custom domain).
+                var base = String(window.LC_NOTIFY_BASE || window.LC_BASE_URL || '');
+                if (base) {
+                    var u = new URL(base, window.location.origin);
+                    if (String(u.hostname || '').toLowerCase() === host) return true;
+                }
+            } catch (eHost) { /* ignore */ }
+            return false;
         }
 
         function registerNotifySW() {
@@ -135,7 +150,7 @@
                 }).catch(function () {});
                 return Promise.resolve(null);
             }
-            return navigator.serviceWorker.register(base + '/sw-admin.js?v=10', { scope: base + '/admin/' })
+            return navigator.serviceWorker.register(base + '/sw-admin.js?v=11', { scope: base + '/admin/' })
                 .then(function (reg) {
                     swReg = reg;
                     return reg;

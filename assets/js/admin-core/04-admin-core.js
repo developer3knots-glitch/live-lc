@@ -108,7 +108,8 @@
             var opts = {
                 body: body,
                 tag: tag,
-                renotify: false,
+                // renotify so a new event with the same tag still surfaces an OS banner
+                renotify: true,
                 requireInteraction: false,
                 data: { url: targetUrl }
             };

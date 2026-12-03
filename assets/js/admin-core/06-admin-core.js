@@ -3,11 +3,9 @@
  */
         function initRealtime() {
             var cfg = window.LC_REALTIME || {};
-            // Chats page owns the live socket. This poll still catches a missed land or leave.
-            if (window.LC_CHAT_PAGE) {
-                startPollFallback(POLL_MS);
-                return;
-            }
+            // Always connect land/leave/transfer/message alert socket — even on chats.php.
+            // Chats page owns the conversation UI socket; this second socket is notify-only.
+            // Returning early here previously killed ALL Settings notification events on chats.
             if (cfg.mode !== 'ws' || !cfg.wsUrl || !window.LCRealtime) {
                 startPollFallback(POLL_MS);
                 return;
