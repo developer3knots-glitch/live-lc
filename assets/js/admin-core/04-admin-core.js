@@ -51,43 +51,46 @@
 
         /**
          * One delivery path per claimed event (honors LCNotifyEnabled upstream):
-         * - foreground → toast + sound (+ tab pulse); never OS banner
-         * - background → local OS banner via SW showNotification / Notification API
-         *   Server push still covers frozen background tabs (sw-admin skips only
-         *   when a focused admin window is visible).
+         * - ALWAYS try OS/browser banner when opts.browser is set (Settings expectation)
+         * - foreground → also toast + sound (+ tab pulse)
+         * - background → OS banner only (toast skipped)
+         * Server push still covers frozen tabs (sw-admin).
          */
         function deliverClaimedNotify(opts) {
             opts = opts || {};
             if (opts.soundEvent && window.LCNotifyEnabled && !window.LCNotifyEnabled(opts.soundEvent)) {
                 return 'disabled';
             }
-            if (pageIsBackground()) {
-                // Always show a local OS banner while this tab is open-but-hidden.
-                // Push covers the case where this tab's JS is frozen.
-                if (opts.browser && typeof opts.browser === 'object') {
-                    var browserOpts = Object.assign({}, opts.browser.options || {});
-                    if (notifyEventIsSilent(opts.soundEvent)) {
-                        browserOpts.silent = true;
-                    }
-                    fireBrowserPush(
-                        opts.browser.name,
-                        opts.browser.detail,
-                        opts.browser.key,
-                        browserOpts
-                    );
+            var bg = pageIsBackground();
+
+            // Desktop/browser notification — independent of toast. Toast working
+            // without this path meant OS banners never fired while the tab was focused.
+            if (opts.browser && typeof opts.browser === 'object') {
+                var browserOpts = Object.assign({}, opts.browser.options || {});
+                if (notifyEventIsSilent(opts.soundEvent)) {
+                    browserOpts.silent = true;
                 }
-                return 'background';
+                fireBrowserPush(
+                    opts.browser.name,
+                    opts.browser.detail,
+                    opts.browser.key,
+                    browserOpts
+                );
             }
-            if (typeof opts.toast === 'function') {
-                try { opts.toast(); } catch (eToast) { /* ignore */ }
+
+            if (!bg) {
+                if (typeof opts.toast === 'function') {
+                    try { opts.toast(); } catch (eToast) { /* ignore */ }
+                }
+                if (opts.soundEvent && window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
+                    window.LCNotifySound.play({ force: true, event: opts.soundEvent });
+                }
+                if (opts.pulse !== false && window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
+                    window.LCTabNotify.pulse(1);
+                }
+                return 'foreground';
             }
-            if (opts.soundEvent && window.LCNotifySound && typeof window.LCNotifySound.play === 'function') {
-                window.LCNotifySound.play({ force: true, event: opts.soundEvent });
-            }
-            if (opts.pulse !== false && window.LCTabNotify && typeof window.LCTabNotify.pulse === 'function') {
-                window.LCTabNotify.pulse(1);
-            }
-            return 'foreground';
+            return 'background';
         }
 
         window.LCNotifyPageHidden = pageIsBackground;
@@ -102,13 +105,13 @@
             }
             var title = options.title || 'Visitor on site';
             var body = options.body || ((name || 'Visitor') + (detail ? ' — ' + detail : ' is browsing your website'));
-            // Stable tag (no Date.now) so OS/browser coalesces if two tabs race
-            var tag = String(options.tag || ('lc-visitor-land-' + String(visitorKey || name || 'alert'))).slice(0, 120);
+            // Unique-enough tag so the OS actually surfaces each event (stable base + time).
+            var baseTag = String(options.tag || ('lc-visitor-land-' + String(visitorKey || name || 'alert'))).slice(0, 100);
+            var tag = (baseTag + '-' + String(Date.now()).slice(-7)).slice(0, 120);
             var targetUrl = options.url || trafficUrl;
             var opts = {
                 body: body,
                 tag: tag,
-                // renotify so a new event with the same tag still surfaces an OS banner
                 renotify: true,
                 requireInteraction: false,
                 data: { url: targetUrl }
@@ -117,50 +120,29 @@
                 opts.silent = true;
             }
 
-            function autoCloseSwNotification(reg, closeTag) {
-                if (!reg || typeof reg.getNotifications !== 'function') return;
-                setTimeout(function () {
-                    try {
-                        reg.getNotifications({ tag: closeTag }).then(function (list) {
-                            (list || []).forEach(function (item) {
-                                try { item.close(); } catch (eC) {}
-                            });
-                        }).catch(function () {});
-                    } catch (eGet) { /* ignore */ }
-                }, 10000);
-            }
+            // Page Notification API is the reliable path while this tab's JS is alive.
+            // (SW showNotification was preferred before and could "succeed" without a banner,
+            // which skipped this fallback — toast still worked via the foreground path.)
+            showPageNotification(title, opts, targetUrl);
 
-            var showViaSw = function (reg) {
-                if (!reg || typeof reg.showNotification !== 'function') return false;
-                try {
-                    var shown = reg.showNotification(title, opts);
-                    if (shown && typeof shown.then === 'function') {
-                        shown.then(function () { autoCloseSwNotification(reg, tag); }).catch(function () {
-                            fallbackNotification(title, opts, targetUrl);
-                        });
-                    } else {
-                        autoCloseSwNotification(reg, tag);
-                    }
-                    return true;
-                } catch (eSw) {
-                    return false;
+            // Best-effort mirror via SW (same tag family); ignore failures.
+            try {
+                if (swReg && typeof swReg.showNotification === 'function') {
+                    var p = swReg.showNotification(title, opts);
+                    if (p && typeof p.catch === 'function') p.catch(function () {});
+                } else if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                    navigator.serviceWorker.ready.then(function (reg) {
+                        swReg = reg;
+                        if (reg && typeof reg.showNotification === 'function') {
+                            var p2 = reg.showNotification(title, opts);
+                            if (p2 && typeof p2.catch === 'function') p2.catch(function () {});
+                        }
+                    }).catch(function () {});
                 }
-            };
-
-            var viaSw = swReg && showViaSw(swReg);
-            if (!viaSw && navigator.serviceWorker && navigator.serviceWorker.ready) {
-                navigator.serviceWorker.ready.then(function (reg) {
-                    swReg = reg;
-                    if (!showViaSw(reg)) fallbackNotification(title, opts, targetUrl);
-                }).catch(function () {
-                    fallbackNotification(title, opts, targetUrl);
-                });
-            } else if (!viaSw) {
-                fallbackNotification(title, opts, targetUrl);
-            }
+            } catch (eSw) { /* ignore */ }
         }
 
-        function fallbackNotification(title, opts, targetUrl) {
+        function showPageNotification(title, opts, targetUrl) {
             try {
                 var n = new Notification(title, opts);
                 n.onclick = function () {
@@ -170,7 +152,7 @@
                 };
                 setTimeout(function () {
                     try { n.close(); } catch (eAuto) {}
-                }, 10000);
+                }, 12000);
             } catch (eN) { /* ignore */ }
         }
 

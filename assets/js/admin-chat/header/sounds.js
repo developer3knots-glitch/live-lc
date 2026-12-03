@@ -39,46 +39,39 @@
         }
         if (key) recentNotifyAt[key] = now;
 
-        // Background / unfocused: OS banner via shared deliver path (no in-tab sound/toast).
-        var pageHidden = false;
-        try {
-            pageHidden = !!(window.LCNotifyPageHidden && window.LCNotifyPageHidden())
-                || document.hidden
-                || document.visibilityState === 'hidden'
-                || (typeof document.hasFocus === 'function' && !document.hasFocus());
-        } catch (eHid) { /* ignore */ }
-        if (pageHidden) {
-            if (window.LCNotifyDeliver) {
-                var titleMap = {
-                    message_here: 'New message',
-                    message_other: 'New message',
-                    chat_new: 'Incoming chat',
-                    chat_return: 'Returning visitor',
-                    chat_continued: 'Chat continued',
-                    queue_waiting: 'Chat waiting',
-                    visitor_new: 'Visitor on site',
-                    visitor_return: 'Returning visitor',
-                    visitor_left: 'Visitor left',
-                    chat_closed: 'Chat closed',
-                    chat_transfer: 'Chat transferred'
-                };
-                var title = titleMap[event] || 'Live chat';
-                var baseUrl = String(window.LC_BASE_URL || '').replace(/\/$/, '');
-                window.LCNotifyDeliver({
-                    soundEvent: event,
-                    browser: {
-                        name: title,
-                        detail: '',
-                        key: key || event,
-                        options: {
-                            title: title,
-                            body: title,
-                            tag: 'lc-evt-' + String(key || event).slice(0, 100),
-                            url: baseUrl + '/admin/chats.php'
-                        }
+        // Always go through shared deliver path so Settings events get an OS/browser
+        // banner (not toast-only). Foreground still gets sound/pulse from deliver.
+        var titleMap = {
+            message_here: 'New message',
+            message_other: 'New message',
+            chat_new: 'Incoming chat',
+            chat_return: 'Returning visitor',
+            chat_continued: 'Chat continued',
+            queue_waiting: 'Chat waiting',
+            visitor_new: 'Visitor on site',
+            visitor_return: 'Returning visitor',
+            visitor_left: 'Visitor left',
+            chat_closed: 'Chat closed',
+            chat_transfer: 'Chat transferred'
+        };
+        var title = titleMap[event] || 'Live chat';
+        var baseUrl = String(window.LC_BASE_URL || '').replace(/\/$/, '');
+        if (window.LCNotifyDeliver) {
+            window.LCNotifyDeliver({
+                soundEvent: event,
+                pulse: true,
+                browser: {
+                    name: title,
+                    detail: '',
+                    key: key || event,
+                    options: {
+                        title: title,
+                        body: title,
+                        tag: 'lc-evt-' + String(key || event).slice(0, 100),
+                        url: baseUrl + '/admin/chats.php'
                     }
-                });
-            }
+                }
+            });
             return true;
         }
 
