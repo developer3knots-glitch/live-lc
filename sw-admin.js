@@ -29,15 +29,16 @@ self.addEventListener('push', function (event) {
     event.waitUntil(
         self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
             // Only a FOCUSED admin tab owns the alert (in-tab toast + sound).
-            // Unfocused / minimized / background tabs often have JS frozen, so
-            // local WS banners never fire — push must still show for those.
+            // Do NOT skip on visibilityState===visible alone — a visible but
+            // unfocused window (another app on top) still needs the OS banner.
+            // Unfocused / minimized tabs often have JS frozen, so push must show.
             // Same tag as local banners coalesces doubles when both paths run.
             for (var i = 0; i < clientList.length; i++) {
                 var client = clientList[i];
                 var url = client && client.url ? client.url : '';
                 var onAdmin = url.indexOf('/admin/') !== -1 || url.indexOf('/admin?') !== -1;
                 if (!onAdmin) continue;
-                if (client.focused === true || client.visibilityState === 'visible') {
+                if (client.focused === true) {
                     return;
                 }
             }

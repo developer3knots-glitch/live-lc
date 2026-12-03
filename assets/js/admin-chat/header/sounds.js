@@ -39,12 +39,13 @@
         }
         if (key) recentNotifyAt[key] = now;
 
-        // Hidden tab: OS banner via shared deliver path (no in-tab sound/toast).
+        // Background / unfocused: OS banner via shared deliver path (no in-tab sound/toast).
         var pageHidden = false;
         try {
             pageHidden = !!(window.LCNotifyPageHidden && window.LCNotifyPageHidden())
                 || document.hidden
-                || document.visibilityState === 'hidden';
+                || document.visibilityState === 'hidden'
+                || (typeof document.hasFocus === 'function' && !document.hasFocus());
         } catch (eHid) { /* ignore */ }
         if (pageHidden) {
             if (window.LCNotifyDeliver) {

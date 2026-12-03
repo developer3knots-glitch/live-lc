@@ -25,12 +25,17 @@
             };
         }
 
-        /** Tab/browser in background — OS web push owns the alert. */
+        /**
+         * Tab/window not actively in front of the agent — OS banner owns the alert.
+         * document.hidden alone is not enough: a visible-but-unfocused window
+         * (another app on top) still needs the OS banner.
+         */
         function pageIsBackground() {
             try {
                 if (typeof document === 'undefined') return false;
                 if (document.hidden) return true;
                 if (document.visibilityState === 'hidden') return true;
+                if (typeof document.hasFocus === 'function' && !document.hasFocus()) return true;
             } catch (eBg) { /* ignore */ }
             return false;
         }
