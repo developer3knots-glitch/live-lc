@@ -1354,8 +1354,9 @@ function postVisitorPresenceHttp(bodyObj) {
 
 /**
  * Last visitor socket gone — if browser never beacons Left (force-kill),
- * stamp Left after a short grace. Soft delay when Away/Minimized already set
- * so mobile background WS drops do not instantly flip to Left.
+ * stamp Left after a short grace. Minimized/Tab/Away use the same fast grace
+ * as Active: if they reconnect, presence updates again — no need to sit on a
+ * stale Minimized for ~10s after network drop.
  */
 function scheduleVisitorSocketGoneLeft(ws) {
   const claims = (ws && ws._lcClaims) || {};
@@ -1368,7 +1369,6 @@ function scheduleVisitorSocketGoneLeft(ws) {
   if (lastStatus === 'left') return;
 
   cancelVisitorSocketGoneLeft(uid);
-  const soft = (lastStatus === 'away' || lastStatus === 'minimized' || lastStatus === 'tab' || lastStatus === 'window');
   const tokenCid = parseInt(claims.conversation_id, 10) || 0;
   const snapClaims = {
     visitor_uid: uid,
@@ -1377,9 +1377,10 @@ function scheduleVisitorSocketGoneLeft(ws) {
     agent_id: parseInt(claims.agent_id, 10) || 0,
   };
   // Browsing only (no chat): a slow full-page hop must reconnect inside this.
+  // In-chat (incl. minimized/tab): same short grace — reconnect clears Left.
   const wait = (parseInt(snapClaims.conversation_id, 10) || 0) < 1
     ? VISITOR_SOCKET_GONE_LEFT_BROWSE_MS
-    : (soft ? VISITOR_SOCKET_GONE_LEFT_SOFT_MS : VISITOR_SOCKET_GONE_LEFT_MS);
+    : VISITOR_SOCKET_GONE_LEFT_MS;
 
   const timer = setTimeout(function () {
     visitorSocketGoneLeftTimers.delete(uid);
