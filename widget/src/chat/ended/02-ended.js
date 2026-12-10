@@ -7,6 +7,7 @@
             persistChatToken(chatToken || '');
         }
         document.getElementById('lc-panel-ended').style.display = 'none';
+        document.getElementById('lc-panel').classList.remove('lcw-mode-ended');
         setMessagesPaneDisplay('flex');
         document.getElementById('lc-panel-compose').style.display = 'block';
         document.getElementById('lc-panel-head').style.display = 'flex';
@@ -142,6 +143,8 @@
         visitorCloseGraceUntil = 0;
         var ended = document.getElementById('lc-panel-ended');
         if (ended) ended.style.display = 'none';
+        var panelEl = document.getElementById('lc-panel');
+        if (panelEl) panelEl.classList.remove('lcw-mode-ended');
         // Do not enable compose here — caller must show idle / prechat / chat view.
         // Enabling compose alone left toolbar + empty black panel ("Start new chat" break).
     }

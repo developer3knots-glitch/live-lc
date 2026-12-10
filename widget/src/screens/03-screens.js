@@ -17,7 +17,7 @@
         }
         setScreen(screen, reason || (screen === 'chat' ? 'chat thread' : ''));
         document.getElementById('lc-panel').classList.add('lcw-chat-active');
-        document.getElementById('lc-panel').classList.remove('lcw-mode-prechat', 'lcw-mode-idle');
+        document.getElementById('lc-panel').classList.remove('lcw-mode-prechat', 'lcw-mode-idle', 'lcw-mode-ended');
         document.getElementById('lc-panel-prechat').style.display = 'none';
         setMessagesPaneDisplay('flex');
         document.getElementById('lc-panel-compose').style.display = 'block';

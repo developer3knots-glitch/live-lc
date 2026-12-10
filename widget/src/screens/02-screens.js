@@ -170,7 +170,7 @@
         awayFormMode = false;
         hideIdleIntro();
         setScreen('prechat', 'pre-chat form');
-        document.getElementById('lc-panel').classList.remove('lcw-chat-active');
+        document.getElementById('lc-panel').classList.remove('lcw-chat-active', 'lcw-mode-ended');
         document.getElementById('lc-panel').classList.add('lcw-mode-prechat');
         var prechatPanel = document.getElementById('lc-panel-prechat');
         if (prechatPanel) prechatPanel.classList.remove('is-away');

@@ -141,7 +141,13 @@
     gap: 0.35rem;
 }
 
-#lc-panel.lcw-theme-dark.lcw-chat-active .lcw-head-pro {
+/* Thanks/ended keeps toolbar only — !important flex was forcing a second header. */
+#lc-panel.lcw-mode-ended #lc-panel-head,
+#lc-panel.lcw-mode-ended .lcw-chat-head,
+#lc-panel.lcw-mode-ended .lcw-head-pro {
+    display: none !important;
+}
+#lc-panel.lcw-theme-dark.lcw-chat-active:not(.lcw-mode-ended) .lcw-head-pro {
     display: flex !important;
     flex-direction: row !important;
     align-items: center !important;

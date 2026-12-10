@@ -123,7 +123,7 @@
         entryRouted = false;
         updateStatus('Starting...', agentsOnline > 0);
         document.getElementById('lc-panel').classList.add('lcw-chat-active');
-        document.getElementById('lc-panel').classList.remove('lcw-mode-prechat', 'lcw-mode-idle');
+        document.getElementById('lc-panel').classList.remove('lcw-mode-prechat', 'lcw-mode-idle', 'lcw-mode-ended');
         document.getElementById('lc-panel-prechat').style.display = 'none';
         document.getElementById('lc-panel-ended').style.display = 'none';
         setMessagesPaneDisplay('flex');

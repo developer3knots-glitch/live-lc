@@ -56,6 +56,7 @@
                 }
             } else {
                 setScreen('ended', 'reopened on thanks');
+                document.getElementById('lc-panel').classList.add('lcw-mode-ended');
                 document.getElementById('lc-panel-ended').style.display = 'flex';
                 document.getElementById('lc-panel-toolbar').style.display = 'flex';
                 document.getElementById('lc-panel-head').style.display = 'none';
