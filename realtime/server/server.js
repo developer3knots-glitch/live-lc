@@ -788,6 +788,12 @@ function emitDeliveredReceiptAfterVisitorWire(data) {
   const mid = parseInt(data.message_id || (msgObj && msgObj.id) || 0, 10) || 0;
   const cid = parseInt(data.conversation_id || 0, 10) || 0;
   if (mid < 1 || cid < 1) return;
+  const uid = String(data.visitor_uid || '').trim();
+  // if (presence == left site) → keep single tick; do not wait for WS death.
+  // Tab/active/away bypass this — delivered/read resume as soon as they return.
+  if (typeof visitorPresenceMeansLeft === 'function' && visitorPresenceMeansLeft(cid, uid)) {
+    return;
+  }
   const agentId = parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0;
   try {
     publishOptimisticAgentReceipts(null, {
@@ -797,7 +803,6 @@ function emitDeliveredReceiptAfterVisitorWire(data) {
       viewing: 0,
     });
   } catch (eEmit) { /* ignore */ }
-  const uid = String(data.visitor_uid || '').trim();
   if (uid) {
     try { persistAgentDeliveredHttp(cid, uid, data.chat_token || ''); } catch (ePers) { /* ignore */ }
   }
@@ -1687,6 +1692,27 @@ function lastVisitorPresenceTs(cid) {
   return rec ? rec.ts : 0;
 }
 
+/**
+ * Desk shows Left site → never upgrade agent ticks to Delivered.
+ * Tab/away/active return false so normal delivered/read still work.
+ * When the visitor comes back, presence updates and this gate opens again.
+ */
+function visitorPresenceMeansLeft(cid, uid) {
+  cid = parseInt(cid, 10) || 0;
+  if (cid > 0) {
+    const rec = visitorPresenceByCid.get(cid);
+    if (rec && rec.presence && presenceRecordFresh(rec, Date.now())) {
+      const st = String(rec.presence.status || '').toLowerCase();
+      if (st === 'left' || rec.presence.left_site) return true;
+    }
+  }
+  uid = String(uid || '').trim();
+  if (uid && typeof visitorGoneMarked !== 'undefined' && visitorGoneMarked.has(uid)) {
+    return true;
+  }
+  return false;
+}
+
 function prunePresenceStore() {
   const now = Date.now();
   visitorPresenceByCid.forEach(function (rec, cid) {
@@ -1803,7 +1829,7 @@ const VISITS_UPLOAD_MS = envInt('LC_VISITS_UPLOAD_MS', 1000);
 const VISITS_BATCH_MAX = envInt('LC_VISITS_BATCH_MAX', 500);
 /** Past this many unsent events we stop acking; browsers keep them and retry. */
 const VISITS_QUEUE_MAX = envInt('LC_VISITS_QUEUE_MAX', 50000);
-/** Also keeps Traffic's last_seen fresh — must stay well under its 120 s online window. */
+/** Also keeps Traffic's last_seen fresh — must stay well under its 60 s online window. */
 const VISITS_ALIVE_MS = envInt('LC_VISITS_ALIVE_MS', 45000);
 /** Last socket gone this long → visit_end (same-site navigation reconnects well inside it). */
 const VISITS_END_GRACE_MS = envInt('LC_VISITS_END_GRACE_MS', 60000);

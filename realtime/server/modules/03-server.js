@@ -170,6 +170,12 @@ function emitDeliveredReceiptAfterVisitorWire(data) {
   const mid = parseInt(data.message_id || (msgObj && msgObj.id) || 0, 10) || 0;
   const cid = parseInt(data.conversation_id || 0, 10) || 0;
   if (mid < 1 || cid < 1) return;
+  const uid = String(data.visitor_uid || '').trim();
+  // if (presence == left site) → keep single tick; do not wait for WS death.
+  // Tab/active/away bypass this — delivered/read resume as soon as they return.
+  if (typeof visitorPresenceMeansLeft === 'function' && visitorPresenceMeansLeft(cid, uid)) {
+    return;
+  }
   const agentId = parseInt(data.agent_id || (msgObj && msgObj.agent_id) || 0, 10) || 0;
   try {
     publishOptimisticAgentReceipts(null, {
@@ -179,7 +185,6 @@ function emitDeliveredReceiptAfterVisitorWire(data) {
       viewing: 0,
     });
   } catch (eEmit) { /* ignore */ }
-  const uid = String(data.visitor_uid || '').trim();
   if (uid) {
     try { persistAgentDeliveredHttp(cid, uid, data.chat_token || ''); } catch (ePers) { /* ignore */ }
   }

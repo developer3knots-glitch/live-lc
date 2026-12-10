@@ -77,6 +77,27 @@ function lastVisitorPresenceTs(cid) {
   return rec ? rec.ts : 0;
 }
 
+/**
+ * Desk shows Left site → never upgrade agent ticks to Delivered.
+ * Tab/away/active return false so normal delivered/read still work.
+ * When the visitor comes back, presence updates and this gate opens again.
+ */
+function visitorPresenceMeansLeft(cid, uid) {
+  cid = parseInt(cid, 10) || 0;
+  if (cid > 0) {
+    const rec = visitorPresenceByCid.get(cid);
+    if (rec && rec.presence && presenceRecordFresh(rec, Date.now())) {
+      const st = String(rec.presence.status || '').toLowerCase();
+      if (st === 'left' || rec.presence.left_site) return true;
+    }
+  }
+  uid = String(uid || '').trim();
+  if (uid && typeof visitorGoneMarked !== 'undefined' && visitorGoneMarked.has(uid)) {
+    return true;
+  }
+  return false;
+}
+
 function prunePresenceStore() {
   const now = Date.now();
   visitorPresenceByCid.forEach(function (rec, cid) {
