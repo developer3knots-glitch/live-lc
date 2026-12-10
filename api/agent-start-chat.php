@@ -105,13 +105,15 @@ try {
         ], 403);
     }
 
-    // Prefer today's open chat; else reopen today's closed; else create new.
+    // Prefer any live chat for this visitor+brand; else reopen a recent closed
+    // one (14d, same window as visitor continue). Do NOT gate on DATE(started_at)
+    // — UTC midnight made Start Chat mint a second ticket while the widget kept
+    // the prior cid (Avery LC-20261209-004014 vs LC-20261210-004087).
     $conv = null;
     $live = $db->prepare("
         SELECT * FROM conversations
         WHERE visitor_id = ? AND brand_id = ?
           AND status IN ('waiting', 'active')
-          AND DATE(started_at) = CURDATE()
         ORDER BY COALESCE(last_message_at, started_at) DESC, id DESC
         LIMIT 1
     ");
@@ -123,8 +125,8 @@ try {
             SELECT * FROM conversations
             WHERE visitor_id = ? AND brand_id = ?
               AND status = 'closed'
-              AND DATE(started_at) = CURDATE()
-            ORDER BY COALESCE(last_message_at, started_at) DESC, id DESC
+              AND COALESCE(closed_at, last_message_at, started_at) >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
+            ORDER BY COALESCE(last_message_at, closed_at, started_at) DESC, id DESC
             LIMIT 1
         ");
         $closed->execute([$visitorId, $brandId]);

@@ -17,3 +17,7 @@ Thumbs.db
 
 # Cursor temp assets
 assets/c__Users_*
+
+# Local DB dumps for offline audit (never commit)
+db_for_cursor_analyze.sql
+*_for_cursor_analyze.sql

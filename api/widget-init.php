@@ -240,13 +240,12 @@ try {
 
     if ($settingsOnly) {
         // Rule 3: same/old IP with form data → skip pre-form.
-        // Rule 2: same IP + today → resume that chat.
+        // Rule 2: same IP / same visitor → one live thread (no calendar-day gate).
         $liveConv = null;
         try {
             $liveStmt = $db->prepare("
                 SELECT id, status FROM conversations
                 WHERE visitor_id = ? AND brand_id = ? AND status IN ('waiting','active')
-                  AND DATE(started_at) = CURDATE()
                 ORDER BY COALESCE(last_message_at, started_at) DESC, id DESC
                 LIMIT 1
             ");
@@ -262,13 +261,13 @@ try {
                 $liveConv = $byIp;
             }
         }
-        // Same visitor's soft-closed ticket today — only when this IP has no live chat.
+        // Same visitor's recent soft-closed ticket — only when this IP has no live chat.
         if (!$liveConv) {
             try {
                 $closedStmt = $db->prepare("
                     SELECT id, status FROM conversations
                     WHERE visitor_id = ? AND brand_id = ? AND status = 'closed'
-                      AND DATE(started_at) = CURDATE()
+                      AND COALESCE(closed_at, last_message_at, started_at) >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
                     ORDER BY COALESCE(closed_at, last_message_at, started_at) DESC, id DESC
                     LIMIT 1
                 ");
@@ -299,14 +298,14 @@ try {
         || in_array((string) ($input['force_new'] ?? ''), ['1', 'true', 'yes'], true);
     if ($forceNew) {
         $resumeConvId = 0;
-        // Close prior same-day waiting/active tickets so Unassigned is not
+        // Close every live ticket for this visitor+brand so Unassigned is not
         // duplicated when the visitor starts a brand-new chat (hi → Connecting).
+        // No CURDATE — overnight live must not survive beside the new row.
         try {
             $priorStmt = $db->prepare("
                 SELECT id FROM conversations
                 WHERE visitor_id = ? AND brand_id = ?
                   AND status IN ('waiting', 'active')
-                  AND DATE(started_at) = CURDATE()
             ");
             $priorStmt->execute([$visitorId, $brandId]);
             $priorRows = $priorStmt->fetchAll() ?: [];
@@ -316,7 +315,6 @@ try {
                     SET status = 'closed', closed_at = NOW(), agent_id = NULL
                     WHERE visitor_id = ? AND brand_id = ?
                       AND status IN ('waiting', 'active')
-                      AND DATE(started_at) = CURDATE()
                 ")->execute([$visitorId, $brandId]);
                 foreach ($priorRows as $priorRow) {
                     $priorId = (int) ($priorRow['id'] ?? 0);
@@ -333,25 +331,69 @@ try {
                     }
                 }
             }
+            // Same IP: also close other live tickets so force_new cannot sit beside
+            // an overnight twin on this IP.
+            if (lc_ip_usable_for_identity($ip)) {
+                try {
+                    lc_ensure_conversation_client_ip_schema();
+                    $ipExpr = function_exists('lc_conversation_display_ip_sql')
+                        ? lc_conversation_display_ip_sql('c', 'v')
+                        : "COALESCE(NULLIF(TRIM(c.client_ip), ''), v.ip_address)";
+                    $ipPrior = $db->prepare("
+                        SELECT c.id
+                        FROM conversations c
+                        JOIN visitors v ON v.id = c.visitor_id
+                        WHERE c.brand_id = ?
+                          AND c.status IN ('waiting', 'active')
+                          AND ({$ipExpr}) = ?
+                    ");
+                    $ipPrior->execute([$brandId, $ip]);
+                    $ipRows = $ipPrior->fetchAll() ?: [];
+                    if ($ipRows) {
+                        $db->prepare("
+                            UPDATE conversations c
+                            JOIN visitors v ON v.id = c.visitor_id
+                            SET c.status = 'closed', c.closed_at = NOW(), c.agent_id = NULL
+                            WHERE c.brand_id = ?
+                              AND c.status IN ('waiting', 'active')
+                              AND ({$ipExpr}) = ?
+                        ")->execute([$brandId, $ip]);
+                        foreach ($ipRows as $priorRow) {
+                            $priorId = (int) ($priorRow['id'] ?? 0);
+                            if ($priorId < 1) {
+                                continue;
+                            }
+                            if (function_exists('lc_realtime_publish_conversation_event')) {
+                                lc_realtime_publish_conversation_event($priorId, 'conversation.updated', [
+                                    'conversation_id' => $priorId,
+                                    'status' => 'closed',
+                                    'closed_by' => 'visitor',
+                                    'force_new_replaced' => true,
+                                ]);
+                            }
+                        }
+                    }
+                } catch (Throwable $eIpForceClose) {
+                }
+            }
         } catch (Throwable $eForceClose) {
         }
     }
 
     $conv = null;
-    // Start a new chat must not reclaim today's closed thread (that inserted
+    // Start a new chat must not reclaim a closed thread (that inserted
     // "continued this conversation" on a brand-new session).
     if (!$forceNew) {
     // Same-tab / proactive resume: attach to this conversation even when Traffic
     // visitor_id differs from the browser uid (IP claim / multi-tab).
-    // Reload / hard-refresh must resume today's chat. Prefer resume id + token even
-    // when visitor_uid briefly rotated (IP dual-stack race) — never start blank idle.
+    // Prefer resume id + token even when visitor_uid briefly rotated — never
+    // start blank idle. No calendar-day gate (UTC midnight must not mint a twin).
     if ($resumeConvId > 0) {
         $chatTokenIn = trim((string) ($input['chat_token'] ?? ''));
         $stmt = $db->prepare("
             SELECT id, status, visitor_id FROM conversations
             WHERE id = ? AND brand_id = ?
               AND status IN ('waiting','active')
-              AND DATE(started_at) = CURDATE()
             LIMIT 1
         ");
         $stmt->execute([$resumeConvId, $brandId]);
@@ -373,7 +415,7 @@ try {
                 } else {
                     // Rebind Traffic-started chat onto this browser visitor
                     try {
-                        $db->prepare('UPDATE conversations SET visitor_id = ? WHERE id = ? AND DATE(started_at) = CURDATE()')
+                        $db->prepare('UPDATE conversations SET visitor_id = ? WHERE id = ?')
                             ->execute([$visitorId, $resumeConvId]);
                         if (function_exists('lc_record_visitor_ip') && lc_ip_usable_for_identity($ip)) {
                             lc_record_visitor_ip($visitorId, $ip);
@@ -385,9 +427,15 @@ try {
             }
         }
         if (!$conv) {
-            $dayChk = $db->prepare("SELECT id, started_at, status FROM conversations WHERE id = ? AND brand_id = ? AND DATE(started_at) = CURDATE() LIMIT 1");
-            $dayChk->execute([$resumeConvId, $brandId]);
-            $dayRow = $dayChk->fetch();
+            $closedChk = $db->prepare("
+                SELECT id, started_at, status FROM conversations
+                WHERE id = ? AND brand_id = ?
+                  AND status = 'closed'
+                  AND COALESCE(closed_at, last_message_at, started_at) >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
+                LIMIT 1
+            ");
+            $closedChk->execute([$resumeConvId, $brandId]);
+            $dayRow = $closedChk->fetch();
             if ($dayRow && ($dayRow['status'] ?? '') === 'closed') {
                 $reopened = function_exists('lc_reopen_recent_visitor_close')
                     ? lc_reopen_recent_visitor_close($resumeConvId, $visitorId)
@@ -395,7 +443,7 @@ try {
                 if ($reopened) {
                     $conv = $reopened;
                 } else {
-                    // Soft-closed same day: resume transcript; reopen only when visitor sends
+                    // Soft-closed recent ticket: resume transcript; reopen only when visitor sends
                     $conv = ['id' => (int) $dayRow['id'], 'status' => 'closed'];
                 }
             }
@@ -406,20 +454,18 @@ try {
                 $access = lc_visitor_access_conversation($resumeConvId, (string) ($input['visitor_uid'] ?? ''), $chatTokenIn);
             }
             if ($access && in_array($access['status'] ?? '', ['waiting', 'active', 'closed'], true)
-                && (int) ($access['brand_id'] ?? 0) === $brandId
-                && date('Y-m-d', strtotime((string) ($access['started_at'] ?? 'now'))) === date('Y-m-d')) {
+                && (int) ($access['brand_id'] ?? 0) === $brandId) {
                 $conv = ['id' => (int) $access['id'], 'status' => $access['status']];
                 $visitorId = (int) ($access['visitor_id'] ?? $visitorId);
             }
         }
     }
 
-    // This visitor's open chat today only
+    // This visitor's open chat (any start day)
     if (!$conv) {
         $stmt = $db->prepare("
             SELECT id, status FROM conversations
             WHERE visitor_id = ? AND brand_id = ? AND status IN ('waiting','active')
-              AND DATE(started_at) = CURDATE()
             ORDER BY id DESC
             LIMIT 1
         ");
@@ -437,12 +483,12 @@ try {
         }
     }
 
-    // Soft-closed same-day ticket (agent/inactivity) — keep thread for transcript + continue
+    // Soft-closed recent ticket (agent/inactivity) — keep thread for transcript + continue
     if (!$conv) {
         $stmt = $db->prepare("
             SELECT id, status FROM conversations
             WHERE visitor_id = ? AND brand_id = ? AND status = 'closed'
-              AND DATE(started_at) = CURDATE()
+              AND COALESCE(closed_at, last_message_at, started_at) >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
             ORDER BY COALESCE(closed_at, last_message_at, started_at) DESC, id DESC
             LIMIT 1
         ");
@@ -469,7 +515,6 @@ try {
             UPDATE conversations
             SET status = 'closed', closed_at = NOW()
             WHERE visitor_id = ? AND brand_id = ? AND status = 'waiting' AND id != ?
-              AND DATE(started_at) = CURDATE()
         ")->execute([$visitorId, $brandId, $keepId]);
     }
 

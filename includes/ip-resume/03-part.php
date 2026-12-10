@@ -8,13 +8,22 @@ function lc_find_conversation_by_ip(string $ip, int $brandId): ?array
 
     lc_ensure_conversation_client_ip_schema();
     $ipExpr = lc_conversation_display_ip_sql('c', 'v');
+    // Same IP → one thread: prefer any live waiting/active (no calendar-day gate).
+    // Closed only within 14d so ancient tickets are not reclaimed overnight.
     $stmt = lc_db()->prepare("
         SELECT c.id, c.status, c.agent_id, c.visitor_id
         FROM conversations c
         JOIN visitors v ON v.id = c.visitor_id
         WHERE c.brand_id = ?
-          AND DATE(c.started_at) = CURDATE()
           AND ({$ipExpr}) = ?
+          AND (
+            c.status IN ('waiting', 'active')
+            OR (
+              c.status = 'closed'
+              AND COALESCE(c.closed_at, c.last_message_at, c.started_at)
+                  >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
+            )
+          )
         ORDER BY
             CASE c.status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,
             COALESCE(c.last_message_at, c.started_at) DESC, c.id DESC
@@ -111,7 +120,7 @@ function lc_claim_ip_conversation(string $ip, int $brandId, int $currentVisitorI
                     THEN own.name ELSE cur.name END
             WHERE cur.id = ? AND ? <> ?
         ')->execute([$ownerVisitorId, $currentVisitorId, $ownerVisitorId, $currentVisitorId]);
-        $db->prepare('UPDATE conversations SET visitor_id = ? WHERE id = ? AND DATE(started_at) = CURDATE()')
+        $db->prepare('UPDATE conversations SET visitor_id = ? WHERE id = ?')
             ->execute([$currentVisitorId, $convId]);
         $ownerVisitorId = $currentVisitorId;
         if (function_exists('lc_record_visitor_ip')) {
@@ -122,11 +131,11 @@ function lc_claim_ip_conversation(string $ip, int $brandId, int $currentVisitorI
 
     if ($status === 'waiting' || $status === 'active') {
         try {
+            // Collapse other live same-IP tickets onto this one (any start day).
             $db->prepare("
                 UPDATE conversations
                 SET status = 'closed', closed_at = COALESCE(closed_at, NOW())
                 WHERE brand_id = ?
-                  AND DATE(started_at) = CURDATE()
                   AND status IN ('waiting','active') AND id <> ?
                   AND id IN (
                       SELECT x.id FROM (
@@ -134,7 +143,7 @@ function lc_claim_ip_conversation(string $ip, int $brandId, int $currentVisitorI
                           FROM conversations c2
                           JOIN visitors v2 ON v2.id = c2.visitor_id
                           WHERE c2.brand_id = ?
-                            AND DATE(c2.started_at) = CURDATE()
+                            AND c2.status IN ('waiting','active')
                             AND COALESCE(NULLIF(TRIM(c2.client_ip), ''), v2.ip_address) = ?
                       ) x
                   )
@@ -145,7 +154,6 @@ function lc_claim_ip_conversation(string $ip, int $brandId, int $currentVisitorI
                     UPDATE conversations
                     SET status = 'closed', closed_at = COALESCE(closed_at, NOW())
                     WHERE visitor_id = ? AND brand_id = ?
-                      AND DATE(started_at) = CURDATE()
                       AND status IN ('waiting','active') AND id <> ?
                 ")->execute([$ownerVisitorId, $brandId, $convId]);
             } catch (Throwable $e2) {

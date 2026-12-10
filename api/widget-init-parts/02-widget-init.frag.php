@@ -117,13 +117,12 @@
 
     if ($settingsOnly) {
         // Rule 3: same/old IP with form data → skip pre-form.
-        // Rule 2: same IP + today → resume that chat.
+        // Rule 2: same IP / same visitor → one live thread (no calendar-day gate).
         $liveConv = null;
         try {
             $liveStmt = $db->prepare("
                 SELECT id, status FROM conversations
                 WHERE visitor_id = ? AND brand_id = ? AND status IN ('waiting','active')
-                  AND DATE(started_at) = CURDATE()
                 ORDER BY COALESCE(last_message_at, started_at) DESC, id DESC
                 LIMIT 1
             ");
@@ -139,13 +138,13 @@
                 $liveConv = $byIp;
             }
         }
-        // Same visitor's soft-closed ticket today — only when this IP has no live chat.
+        // Same visitor's recent soft-closed ticket — only when this IP has no live chat.
         if (!$liveConv) {
             try {
                 $closedStmt = $db->prepare("
                     SELECT id, status FROM conversations
                     WHERE visitor_id = ? AND brand_id = ? AND status = 'closed'
-                      AND DATE(started_at) = CURDATE()
+                      AND COALESCE(closed_at, last_message_at, started_at) >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
                     ORDER BY COALESCE(closed_at, last_message_at, started_at) DESC, id DESC
                     LIMIT 1
                 ");
