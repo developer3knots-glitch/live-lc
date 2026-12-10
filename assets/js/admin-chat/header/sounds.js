@@ -56,6 +56,17 @@
         };
         var title = titleMap[event] || 'Live chat';
         var baseUrl = String(window.LC_BASE_URL || '').replace(/\/$/, '');
+        // Match web-push tags for messages (lc-msg-{id}) so OS coalesces local + push.
+        var osTag = 'lc-evt-' + String(key || event).slice(0, 100);
+        if (key.indexOf('msg:') === 0) {
+            osTag = 'lc-msg-' + key.slice(4);
+        } else if (key.indexOf('close:') === 0) {
+            osTag = 'lc-closed-' + key.slice(6);
+        } else if (key.indexOf('left:') === 0) {
+            osTag = 'lc-visitor-left-' + key.slice(5);
+        } else if (key.indexOf('cont:') === 0) {
+            osTag = 'lc-cont-' + key.slice(5);
+        }
         if (window.LCNotifyDeliver) {
             window.LCNotifyDeliver({
                 soundEvent: event,
@@ -67,7 +78,7 @@
                     options: {
                         title: title,
                         body: title,
-                        tag: 'lc-evt-' + String(key || event).slice(0, 100),
+                        tag: osTag,
                         url: baseUrl + '/admin/chats.php'
                     }
                 }

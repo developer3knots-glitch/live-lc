@@ -44,12 +44,13 @@ self.addEventListener('push', function (event) {
             }
             var target = data.url || '/admin/chats.php';
             var quiet = data.silent === true;
-            // Stable tag (no Date.now) so the same event coalesces to one OS banner.
+            // Stable tag (no Date.now) — same as page fireBrowserPush / web-push
+            // lc-msg-{id} so local + push share one OS banner, never two stacks.
             var options = {
                 body: data.body || '',
                 tag: String(data.tag || 'lc-push').slice(0, 120),
                 timestamp: Date.now(),
-                renotify: true,
+                renotify: false,
                 data: { url: target }
             };
             if (quiet) {

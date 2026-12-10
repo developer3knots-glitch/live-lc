@@ -105,14 +105,15 @@
             }
             var title = options.title || 'Visitor on site';
             var body = options.body || ((name || 'Visitor') + (detail ? ' — ' + detail : ' is browsing your website'));
-            // Unique-enough tag so the OS actually surfaces each event (stable base + time).
-            var baseTag = String(options.tag || ('lc-visitor-land-' + String(visitorKey || name || 'alert'))).slice(0, 100);
-            var tag = (baseTag + '-' + String(Date.now()).slice(-7)).slice(0, 120);
+            // Stable tag (no Date.now): one OS slot per event; matches web-push lc-msg-{id}
+            // so local + server push coalesce instead of stacking duplicates.
+            var tag = String(options.tag || ('lc-visitor-land-' + String(visitorKey || name || 'alert'))).slice(0, 120);
             var targetUrl = options.url || trafficUrl;
             var opts = {
                 body: body,
                 tag: tag,
-                renotify: true,
+                // false: same tag replaces quietly (no second chime). Push uses same tags.
+                renotify: false,
                 requireInteraction: false,
                 data: { url: targetUrl }
             };
@@ -120,12 +121,11 @@
                 opts.silent = true;
             }
 
-            // Page Notification API is the reliable path while this tab's JS is alive.
-            // (SW showNotification was preferred before and could "succeed" without a banner,
-            // which skipped this fallback — toast still worked via the foreground path.)
-            showPageNotification(title, opts, targetUrl);
-
-            // Best-effort mirror via SW (same tag family); ignore failures.
+            // ONE OS banner only. Page Notification while JS is alive; SW only if page
+            // path fails. Mirroring both caused every alert to show twice.
+            if (showPageNotification(title, opts, targetUrl)) {
+                return;
+            }
             try {
                 if (swReg && typeof swReg.showNotification === 'function') {
                     var p = swReg.showNotification(title, opts);
@@ -153,7 +153,10 @@
                 setTimeout(function () {
                     try { n.close(); } catch (eAuto) {}
                 }, 12000);
-            } catch (eN) { /* ignore */ }
+                return true;
+            } catch (eN) {
+                return false;
+            }
         }
 
         function notifyLeft(payload) {
